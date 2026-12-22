@@ -1,9 +1,11 @@
 package com.doodleworld.network;
 
+import com.doodleworld.DoodleWorldClient;
 import com.doodleworld.api.GeminiSketchClient;
 import com.doodleworld.api.SketchResult;
 import com.doodleworld.block.DoodleChestBlock;
 import com.doodleworld.block.DoodleChestBlockEntity;
+import com.doodleworld.block.DoodleFurnaceBlockEntity;
 import com.doodleworld.client.InWorldDrawingManager;
 import com.doodleworld.component.CustomDoodleData;
 import com.doodleworld.config.DoodleConfig;
@@ -20,6 +22,7 @@ import com.doodleworld.world.DoodleStructureBuilder;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.block.AbstractFurnaceBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.component.DataComponentTypes;
@@ -29,6 +32,7 @@ import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.particle.BlockStateParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKeys;
@@ -50,6 +54,7 @@ public class ModNetworking {
         PayloadTypeRegistry.playC2S().register(ToggleModePayload.ID, ToggleModePayload.CODEC);
         PayloadTypeRegistry.playC2S().register(EraseMobPayload.ID, EraseMobPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(SketchFeedbackPayload.ID, SketchFeedbackPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(InkSplatPayload.ID, InkSplatPayload.CODEC);
     }
 
     public static void registerServerReceivers() {
@@ -94,11 +99,12 @@ public class ModNetworking {
                 if (target == null || target.squaredDistanceTo(player) > 64.0) return;
 
                 if (target instanceof DoodleMobEntity mob) {
-                    mob.applyEraseTick(player, 4.0f);
+                    mob.applyEraseTick(player, 4.0f, payload.upperHalf());
                 } else if (target instanceof DoodleDragonEntity dragon) {
                     dragon.applyEraseTick(player, 7.5f);
                 } else if (target instanceof DoodleFriendEntity friend) {
-                    sw.spawnParticles(ParticleTypes.CLOUD, friend.getX(), friend.getBodyY(0.5), friend.getZ(), 8, 0.3, 0.4, 0.3, 0.03);
+                    var crumbs = new BlockStateParticleEffect(ParticleTypes.FALLING_DUST, Blocks.WHITE_CONCRETE.getDefaultState());
+                    sw.spawnParticles(crumbs, friend.getX(), friend.getBodyY(0.5), friend.getZ(), 8, 0.3, 0.4, 0.3, 0.03);
                     friend.damage(sw.getDamageSources().magic(), 5.0f);
                 }
             });
@@ -138,7 +144,6 @@ public class ModNetworking {
         ServerWorld sw = player.getServerWorld();
         sw.spawnParticles(ParticleTypes.CLOUD, payload.spawnX(), payload.spawnY() + 0.3, payload.spawnZ(), 18, 0.4, 0.4, 0.4, 0.04);
 
-        // On quality 0: NEVER build a house or give an item!
         if (res.quality() <= 0) {
             ServerPlayNetworking.send(player, new SketchFeedbackPayload("Провал! " + res.comment(), 0));
             return;
@@ -159,7 +164,6 @@ public class ModNetworking {
         } catch (Exception ignored) {
         }
 
-        // 1) Friendly Drawn Companion (t="f")
         if ("f".equals(res.type())) {
             DoodleFriendEntity friend = new DoodleFriendEntity(ModEntities.DOODLE_FRIEND, sw);
             friend.setPixelsBase64(sketchB64);
@@ -172,7 +176,6 @@ public class ModNetworking {
             return;
         }
 
-        // 2) In-World Placeable Functional Block (t="b", e.g., chest, furnace, crafting_table drawn directly in a house)
         if ("b".equals(res.type())) {
             BlockPos targetPos = BlockPos.ofFloored(payload.spawnX(), payload.spawnY(), payload.spawnZ());
             placeDrawnBlockInWorld(sw, player, targetPos, res.id(), sketchB64);
@@ -180,13 +183,11 @@ public class ModNetworking {
             return;
         }
 
-        // 3) World Structure (t="s")
         if (payload.worldMode() || "s".equals(res.type())) {
             BlockPos targetPos = BlockPos.ofFloored(payload.spawnX(), payload.spawnY(), payload.spawnZ());
             DoodleStructureBuilder.buildAt(sw, player, targetPos, res, payload.pngBytes());
             sw.playSound(null, targetPos, SoundEvents.BLOCK_WOOL_PLACE, SoundCategory.PLAYERS, 1.0f, 1.2f);
         } else {
-            // 4) Item (t="i")
             spawnDrawnItemInWorld(sw, player, payload, res, sketchB64);
         }
 
@@ -201,6 +202,15 @@ public class ModNetworking {
                 chest.setPixelsBase64(sketchB64);
             }
             sw.playSound(null, pos, SoundEvents.BLOCK_WOOD_PLACE, SoundCategory.BLOCKS, 1.0f, 1.1f);
+            return;
+        }
+        if ("furnace".equals(id) || "doodle_furnace".equals(id)) {
+            sw.setBlockState(pos, ModBlocks.DOODLE_FURNACE.getDefaultState()
+                    .with(AbstractFurnaceBlock.FACING, player.getHorizontalFacing().getOpposite()));
+            if (sw.getBlockEntity(pos) instanceof DoodleFurnaceBlockEntity furnace) {
+                furnace.setPixelsBase64(sketchB64);
+            }
+            sw.playSound(null, pos, SoundEvents.BLOCK_STONE_PLACE, SoundCategory.BLOCKS, 1.0f, 1.1f);
             return;
         }
         Identifier parsed = Identifier.tryParse("minecraft:" + id);
@@ -263,7 +273,6 @@ public class ModNetworking {
     public static void registerClientReceivers() {
         ClientPlayNetworking.registerGlobalReceiver(SketchFeedbackPayload.ID, (payload, context) ->
                 context.client().execute(() -> {
-                    // Clear the pulsing in-world sketch only AFTER the AI finished processing!
                     InWorldDrawingManager.onProcessingFinished();
                     var player = context.client().player;
                     if (player != null) {
@@ -271,6 +280,10 @@ public class ModNetworking {
                         player.sendMessage(Text.literal("[Карандаш] " + payload.message()).formatted(color), true);
                     }
                 })
+        );
+
+        ClientPlayNetworking.registerGlobalReceiver(InkSplatPayload.ID, (payload, context) ->
+                context.client().execute(() -> DoodleWorldClient.triggerInkSplat(payload.durationTicks()))
         );
     }
 }

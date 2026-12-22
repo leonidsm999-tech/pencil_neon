@@ -33,13 +33,18 @@ public class DoodleMobRenderer extends EntityRenderer<DoodleMobEntity> {
     @Override
     public void render(DoodleMobEntity entity, float yaw, float tickDelta, MatrixStack matrices,
                        VertexConsumerProvider vertexConsumers, int light) {
-        float erased = entity.getErasedFraction();
-        float remain = Math.max(0.08f, 1.0f - erased * 0.92f);
+        float topClip = entity.getErasedTopFraction() * 0.45f;
+        float bottomClip = entity.getErasedBottomFraction() * 0.45f;
+        float vTop = topClip;
+        float vBottom = Math.max(vTop + 0.08f, 1.0f - bottomClip);
+
+        float topY = 1.0f - 2.0f * vTop;
+        float bottomY = 1.0f - 2.0f * vBottom;
 
         matrices.push();
         matrices.translate(0.0, 1.0, 0.0);
         matrices.multiply(this.dispatcher.getRotation());
-        float wobbleAmp = erased > 0.5f ? 12.0f : 5.0f;
+        float wobbleAmp = (topClip > 0.15f || bottomClip > 0.15f) ? 14.0f : 5.0f;
         float wobble = (float) Math.sin((entity.age + tickDelta) * 0.65f) * wobbleAmp;
         matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(wobble));
 
@@ -48,14 +53,10 @@ public class DoodleMobRenderer extends EntityRenderer<DoodleMobEntity> {
         int fullbright = LightmapTextureManager.MAX_LIGHT_COORDINATE;
         int gb = entity.hurtTime > 0 ? 150 : 255;
 
-        // Progressive bottom-up visual erasing: legs vanish first as you rub the mob out!
-        float bottomY = 1.0f - 2.0f * remain;
-        float vBottom = remain;
-
         vc.vertex(entry, -0.75f, bottomY, 0.0f).color(255, gb, gb, 255).texture(0, vBottom).overlay(OverlayTexture.DEFAULT_UV).light(fullbright).normal(entry, 0, 0, 1);
         vc.vertex(entry, 0.75f, bottomY, 0.0f).color(255, gb, gb, 255).texture(1, vBottom).overlay(OverlayTexture.DEFAULT_UV).light(fullbright).normal(entry, 0, 0, 1);
-        vc.vertex(entry, 0.75f, 1.0f, 0.0f).color(255, gb, gb, 255).texture(1, 0).overlay(OverlayTexture.DEFAULT_UV).light(fullbright).normal(entry, 0, 0, 1);
-        vc.vertex(entry, -0.75f, 1.0f, 0.0f).color(255, gb, gb, 255).texture(0, 0).overlay(OverlayTexture.DEFAULT_UV).light(fullbright).normal(entry, 0, 0, 1);
+        vc.vertex(entry, 0.75f, topY, 0.0f).color(255, gb, gb, 255).texture(1, vTop).overlay(OverlayTexture.DEFAULT_UV).light(fullbright).normal(entry, 0, 0, 1);
+        vc.vertex(entry, -0.75f, topY, 0.0f).color(255, gb, gb, 255).texture(0, vTop).overlay(OverlayTexture.DEFAULT_UV).light(fullbright).normal(entry, 0, 0, 1);
 
         matrices.pop();
         super.render(entity, yaw, tickDelta, matrices, vertexConsumers, light);

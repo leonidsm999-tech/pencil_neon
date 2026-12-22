@@ -2,12 +2,18 @@ package com.doodleworld.world;
 
 import com.doodleworld.config.DoodleConfig;
 import com.doodleworld.entity.DoodleMobEntity;
+import com.doodleworld.registry.ModBlocks;
 import com.doodleworld.registry.ModEntities;
+import net.minecraft.entity.vehicle.BoatEntity;
+import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.math.BlockPos;
 
 import java.util.Map;
 import java.util.UUID;
@@ -15,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class DoodleRaidManager {
     private static int tickCounter = 0;
+    private static int rainMeltTicker = 0;
     private static final Map<UUID, Integer> FAIL_STREAKS = new ConcurrentHashMap<>();
 
     public static void onServerTick(MinecraftServer server) {
@@ -23,6 +30,43 @@ public class DoodleRaidManager {
             tickCounter = 0;
             for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
                 spawnRaidWave(player.getServerWorld(), player, 3, "НАШЕСТВИЕ КАРАКУЛЬ! Приготовь Ластик!");
+            }
+        }
+
+        // Rain melts exposed paper blocks slowly with ink drips!
+        if (++rainMeltTicker >= 40) {
+            rainMeltTicker = 0;
+            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+                ServerWorld sw = player.getServerWorld();
+                if (sw.isRaining()) {
+                    meltExposedDoodleBlocks(sw, player.getBlockPos());
+                }
+                // Paper boat speed boost & rain soaking
+                if (player.getVehicle() instanceof BoatEntity boat && boat.getCommandTags().contains("doodle_boat")) {
+                    if (sw.isRaining()) {
+                        sw.spawnParticles(ParticleTypes.SQUID_INK, boat.getX(), boat.getY() + 0.2, boat.getZ(), 4, 0.4, 0.1, 0.4, 0.01);
+                    } else if (boat.isTouchingWater()) {
+                        var v = boat.getVelocity();
+                        boat.setVelocity(v.x * 1.08, v.y, v.z * 1.08);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void meltExposedDoodleBlocks(ServerWorld sw, BlockPos center) {
+        var rand = sw.random;
+        for (int attempt = 0; attempt < 8; attempt++) {
+            BlockPos p = center.add(rand.nextInt(17) - 8, rand.nextInt(7) - 2, rand.nextInt(17) - 8);
+            var block = sw.getBlockState(p).getBlock();
+            if (ModBlocks.isDoodleBlock(block) && block != ModBlocks.DOODLE_CHEST && block != ModBlocks.DOODLE_FURNACE
+                    && sw.hasRain(p.up())) {
+                sw.spawnParticles(ParticleTypes.SQUID_INK, p.getX() + 0.5, p.getY() + 0.9, p.getZ() + 0.5, 6, 0.3, 0.1, 0.3, 0.02);
+                if (rand.nextFloat() < 0.12f) {
+                    sw.removeBlock(p, false);
+                    sw.playSound(null, p, SoundEvents.BLOCK_WOOL_BREAK, SoundCategory.BLOCKS, 0.5f, 0.7f);
+                }
+                break;
             }
         }
     }

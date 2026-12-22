@@ -46,6 +46,7 @@ public class ModItems {
                         entries.add(ModBlocks.DOODLE_GLASS);
                         entries.add(ModBlocks.DOODLE_FENCE);
                         entries.add(ModBlocks.DOODLE_CHEST);
+                        entries.add(ModBlocks.DOODLE_FURNACE);
                     })
                     .build()
     );

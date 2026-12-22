@@ -1,0 +1,16 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "front": "doodleworld:block/doodle_furnace_front",
+    "side": "doodleworld:block/doodle_block",
+    "particle": "doodleworld:block/doodle_furnace_front"
+  },
+  "elements": [{
+    "from": [0, 0, 0], "to": [16, 16, 16], "shade": false,
+    "faces": {
+      "north": { "texture": "#front" }, "south": { "texture": "#side" },
+      "east":  { "texture": "#side" },  "west":  { "texture": "#side" },
+      "up":    { "texture": "#side" },  "down":  { "texture": "#side" }
+    }
+  }]
+}

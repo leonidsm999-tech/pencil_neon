@@ -3,6 +3,8 @@ package com.doodleworld.registry;
 import com.doodleworld.DoodleWorldMod;
 import com.doodleworld.block.DoodleChestBlock;
 import com.doodleworld.block.DoodleChestBlockEntity;
+import com.doodleworld.block.DoodleFurnaceBlock;
+import com.doodleworld.block.DoodleFurnaceBlockEntity;
 import net.minecraft.block.*;
 import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.item.BlockItem;
@@ -52,10 +54,22 @@ public class ModBlocks {
                     .strength(1.8f, 3.0f)
                     .sounds(BlockSoundGroup.WOOD)));
 
+    public static final Block DOODLE_FURNACE = registerBlock("doodle_furnace",
+            new DoodleFurnaceBlock(AbstractBlock.Settings.create()
+                    .strength(2.0f, 3.5f)
+                    .sounds(BlockSoundGroup.STONE)
+                    .luminance(state -> state.get(AbstractFurnaceBlock.LIT) ? 13 : 0)));
+
     public static final BlockEntityType<DoodleChestBlockEntity> DOODLE_CHEST_BE = Registry.register(
             Registries.BLOCK_ENTITY_TYPE,
             Identifier.of(DoodleWorldMod.MOD_ID, "doodle_chest"),
             BlockEntityType.Builder.create(DoodleChestBlockEntity::new, DOODLE_CHEST).build()
+    );
+
+    public static final BlockEntityType<DoodleFurnaceBlockEntity> DOODLE_FURNACE_BE = Registry.register(
+            Registries.BLOCK_ENTITY_TYPE,
+            Identifier.of(DoodleWorldMod.MOD_ID, "doodle_furnace"),
+            BlockEntityType.Builder.create(DoodleFurnaceBlockEntity::new, DOODLE_FURNACE).build()
     );
 
     private static Block registerBlock(String name, Block block) {
@@ -66,7 +80,8 @@ public class ModBlocks {
 
     public static boolean isDoodleBlock(Block block) {
         return block == DOODLE_BLOCK || block == DOODLE_ROOF || block == DOODLE_DOOR
-                || block == DOODLE_GLASS || block == DOODLE_FENCE || block == DOODLE_CHEST;
+                || block == DOODLE_GLASS || block == DOODLE_FENCE
+                || block == DOODLE_CHEST || block == DOODLE_FURNACE;
     }
 
     public static void register() {

@@ -6,10 +6,12 @@
     "RecipeManagerMixin",
     "ItemUsageMixin",
     "BucketItemMixin",
-    "ItemEntityMixin"
+    "ItemEntityMixin",
+    "AbstractFurnaceBlockEntityMixin"
   ],
   "client": [
-    "ItemRendererMixin"
+    "ItemRendererMixin",
+    "ProjectileEntityRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

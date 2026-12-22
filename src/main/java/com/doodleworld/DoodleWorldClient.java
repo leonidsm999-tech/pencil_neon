@@ -2,10 +2,7 @@ package com.doodleworld;
 
 import com.doodleworld.client.ApiSettingsScreen;
 import com.doodleworld.client.InWorldDrawingManager;
-import com.doodleworld.client.renderer.DoodleChestBlockEntityRenderer;
-import com.doodleworld.client.renderer.DoodleDragonRenderer;
-import com.doodleworld.client.renderer.DoodleFriendRenderer;
-import com.doodleworld.client.renderer.DoodleMobRenderer;
+import com.doodleworld.client.renderer.*;
 import com.doodleworld.component.CustomDoodleData;
 import com.doodleworld.entity.DoodleDragonEntity;
 import com.doodleworld.entity.DoodleFriendEntity;
@@ -24,14 +21,21 @@ import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRegistrationCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.client.render.block.entity.BlockEntityRendererFactories;
+import net.minecraft.client.render.entity.PlayerEntityRenderer;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.projectile.ProjectileUtil;
+import net.minecraft.particle.BlockStateParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
@@ -49,6 +53,13 @@ public class DoodleWorldClient implements ClientModInitializer {
 
     private static boolean prevRawXDown = false;
     private static int eraseTickCounter = 0;
+    private static int inkSplatTicks = 0;
+    private static int inkSplatMaxTicks = 80;
+
+    public static void triggerInkSplat(int ticks) {
+        inkSplatTicks = ticks;
+        inkSplatMaxTicks = Math.max(1, ticks);
+    }
 
     @Override
     public void onInitializeClient() {
@@ -64,6 +75,7 @@ public class DoodleWorldClient implements ClientModInitializer {
                 "key.doodleworld.api_menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "category.doodleworld"));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (inkSplatTicks > 0) inkSplatTicks--;
             if (client.player == null) return;
 
             while (KEY_API_MENU.wasPressed()) {
@@ -95,7 +107,6 @@ public class DoodleWorldClient implements ClientModInitializer {
             handleEraserRubbing(client);
         });
 
-        // Artist signature tooltip on every drawn item!
         ItemTooltipCallback.EVENT.register((stack, tooltipContext, tooltipType, lines) -> {
             CustomDoodleData data = stack.get(ModComponents.DOODLE_DATA);
             if (data != null) {
@@ -108,14 +119,49 @@ public class DoodleWorldClient implements ClientModInitializer {
         });
 
         WorldRenderEvents.AFTER_TRANSLUCENT.register(InWorldDrawingManager::onWorldRender);
+        HudRenderCallback.EVENT.register(DoodleWorldClient::renderInkSplatOverlay);
+
+        // Cardboard sticker armor on player head & chest!
+        LivingEntityFeatureRendererRegistrationCallback.EVENT.register((entityType, entityRenderer, registrationHelper, context) -> {
+            if (entityRenderer instanceof PlayerEntityRenderer playerRenderer) {
+                registrationHelper.register(new DoodleArmorFeatureRenderer(playerRenderer));
+            }
+        });
 
         EntityRendererRegistry.register(ModEntities.DOODLE_MOB, DoodleMobRenderer::new);
         EntityRendererRegistry.register(ModEntities.DOODLE_DRAGON, DoodleDragonRenderer::new);
         EntityRendererRegistry.register(ModEntities.DOODLE_FRIEND, DoodleFriendRenderer::new);
         BlockEntityRendererFactories.register(ModBlocks.DOODLE_CHEST_BE, DoodleChestBlockEntityRenderer::new);
+        BlockEntityRendererFactories.register(ModBlocks.DOODLE_FURNACE_BE, DoodleFurnaceBlockEntityRenderer::new);
 
         BlockRenderLayerMap.INSTANCE.putBlock(ModBlocks.DOODLE_DOOR, RenderLayer.getCutout());
         BlockRenderLayerMap.INSTANCE.putBlock(ModBlocks.DOODLE_GLASS, RenderLayer.getCutout());
+    }
+
+    private static void renderInkSplatOverlay(DrawContext ctx, RenderTickCounter tickCounter) {
+        if (inkSplatTicks <= 0) return;
+        float ratio = (float) inkSplatTicks / inkSplatMaxTicks;
+        int alpha = Math.min(235, (int) (ratio * 255));
+        int color = (alpha << 24) | 0x0A0A0A;
+
+        int w = ctx.getScaledWindowWidth();
+        int h = ctx.getScaledWindowHeight();
+        int drip = (int) ((1.0f - ratio) * 28.0f);
+
+        // Draw several cartoon black ink blotches dripping down the screen
+        int[][] blotches = {
+                { w / 2, h / 2, 72 },
+                { w / 3, h / 3, 56 },
+                { (w * 2) / 3, (h * 2) / 5, 62 },
+                { w / 4, (h * 2) / 3, 48 },
+                { (w * 3) / 4, (h * 3) / 4, 54 }
+        };
+        for (int[] b : blotches) {
+            int cx = b[0], cy = b[1] + drip, r = b[2];
+            ctx.fill(cx - r, cy - r / 2, cx + r, cy + r / 2, color);
+            ctx.fill(cx - r / 2, cy - r, cx + r / 2, cy + r, color);
+            ctx.fill(cx - r / 5, cy + r / 2, cx + r / 5, cy + r + drip, color); // Ink drip tail
+        }
     }
 
     private static void handleEraserRubbing(MinecraftClient client) {
@@ -138,15 +184,17 @@ public class DoodleWorldClient implements ClientModInitializer {
 
         if (hit != null) {
             Entity target = hit.getEntity();
-            ClientPlayNetworking.send(new EraseMobPayload(target.getId()));
+            boolean upperHalf = hit.getPos().y >= (target.getY() + target.getHeight() * 0.5);
+            ClientPlayNetworking.send(new EraseMobPayload(target.getId(), upperHalf));
             client.player.playSound(SoundEvents.BLOCK_WOOL_STEP, 0.55f, 1.7f);
             Vec3d p = hit.getPos();
-            for (int i = 0; i < 4; i++) {
-                client.world.addParticle(ParticleTypes.CLOUD,
+            var crumbs = new BlockStateParticleEffect(ParticleTypes.FALLING_DUST, Blocks.WHITE_CONCRETE.getDefaultState());
+            for (int i = 0; i < 6; i++) {
+                client.world.addParticle(crumbs,
                         p.x + (Math.random() - 0.5) * 0.4,
                         p.y + (Math.random() - 0.5) * 0.4,
                         p.z + (Math.random() - 0.5) * 0.4,
-                        0, 0.03, 0);
+                        0, -0.04, 0);
             }
         }
     }
