@@ -13,13 +13,14 @@ import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 
 public class ApiSettingsScreen extends Screen {
+    // Only Free-Tier / high-limit models (no paid-only Neon/Carbon)
     private static final String[] POPULAR_MODELS = {
             "gemini-3.5-flash-lite",
             "gemini-helium",
             "gemini-3.8-flash",
             "gemini-4-hydrogen",
-            "gemini-4-neon",
-            "gemini-4-carbon"
+            "gemini-3.1-flash-lite",
+            "gemma-4-31b-it"
     };
 
     private TextFieldWidget apiKeyField;
