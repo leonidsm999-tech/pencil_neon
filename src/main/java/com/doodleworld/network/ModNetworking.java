@@ -6,6 +6,9 @@ import com.doodleworld.api.SketchResult;
 import com.doodleworld.block.DoodleChestBlock;
 import com.doodleworld.block.DoodleChestBlockEntity;
 import com.doodleworld.block.DoodleFurnaceBlockEntity;
+import com.doodleworld.block.DoodleStickerBlock;
+import com.doodleworld.block.DoodleStickerBlockEntity;
+import net.minecraft.util.math.Direction;
 import com.doodleworld.client.InWorldDrawingManager;
 import com.doodleworld.component.CustomDoodleData;
 import com.doodleworld.config.DoodleConfig;
@@ -105,6 +108,7 @@ public class ModNetworking {
                 } else if (target instanceof DoodleFriendEntity friend) {
                     var crumbs = new BlockStateParticleEffect(ParticleTypes.FALLING_DUST, Blocks.WHITE_CONCRETE.getDefaultState());
                     sw.spawnParticles(crumbs, friend.getX(), friend.getBodyY(0.5), friend.getZ(), 8, 0.3, 0.4, 0.3, 0.03);
+                    friend.provoke(player);
                     friend.damage(sw.getDamageSources().magic(), 5.0f);
                 }
             });
@@ -178,14 +182,14 @@ public class ModNetworking {
 
         if ("b".equals(res.type())) {
             BlockPos targetPos = BlockPos.ofFloored(payload.spawnX(), payload.spawnY(), payload.spawnZ());
-            placeDrawnBlockInWorld(sw, player, targetPos, res.id(), sketchB64);
+            placeDrawnBlockInWorld(sw, player, targetPos, res.id(), sketchB64, payload.faceOrdinal());
             ServerPlayNetworking.send(player, new SketchFeedbackPayload(res.comment() + " [" + res.quality() + "/10]", res.quality()));
             return;
         }
 
         if (payload.worldMode() || "s".equals(res.type())) {
             BlockPos targetPos = BlockPos.ofFloored(payload.spawnX(), payload.spawnY(), payload.spawnZ());
-            DoodleStructureBuilder.buildAt(sw, player, targetPos, res, payload.pngBytes());
+            DoodleStructureBuilder.buildAt(sw, player, targetPos, res, payload.pngBytes(), payload.lookingDown());
             sw.playSound(null, targetPos, SoundEvents.BLOCK_WOOL_PLACE, SoundCategory.PLAYERS, 1.0f, 1.2f);
         } else {
             spawnDrawnItemInWorld(sw, player, payload, res, sketchB64);
@@ -194,25 +198,34 @@ public class ModNetworking {
         ServerPlayNetworking.send(player, new SketchFeedbackPayload(res.comment() + " [" + res.quality() + "/10]", res.quality()));
     }
 
-    private static void placeDrawnBlockInWorld(ServerWorld sw, ServerPlayerEntity player, BlockPos pos, String id, String sketchB64) {
-        if ("chest".equals(id) || "doodle_chest".equals(id)) {
-            sw.setBlockState(pos, ModBlocks.DOODLE_CHEST.getDefaultState()
-                    .with(DoodleChestBlock.FACING, player.getHorizontalFacing().getOpposite()));
-            if (sw.getBlockEntity(pos) instanceof DoodleChestBlockEntity chest) {
-                chest.setPixelsBase64(sketchB64);
-            }
-            sw.playSound(null, pos, SoundEvents.BLOCK_WOOD_PLACE, SoundCategory.BLOCKS, 1.0f, 1.1f);
-            return;
-        }
+    private static void placeDrawnBlockInWorld(ServerWorld sw, ServerPlayerEntity player, BlockPos pos, String id, String sketchB64, int faceOrdinal) {
+        Direction stickFace = (faceOrdinal >= 0 && faceOrdinal <= 5)
+                ? Direction.byId(faceOrdinal)
+                : player.getHorizontalFacing().getOpposite();
+
+        // Flat furnace sticker glued to wall
         if ("furnace".equals(id) || "doodle_furnace".equals(id)) {
-            sw.setBlockState(pos, ModBlocks.DOODLE_FURNACE.getDefaultState()
-                    .with(AbstractFurnaceBlock.FACING, player.getHorizontalFacing().getOpposite()));
+            Direction horiz = stickFace.getAxis().isHorizontal() ? stickFace : player.getHorizontalFacing().getOpposite();
+            sw.setBlockState(pos, ModBlocks.DOODLE_FURNACE.getDefaultState().with(AbstractFurnaceBlock.FACING, horiz));
             if (sw.getBlockEntity(pos) instanceof DoodleFurnaceBlockEntity furnace) {
                 furnace.setPixelsBase64(sketchB64);
             }
-            sw.playSound(null, pos, SoundEvents.BLOCK_STONE_PLACE, SoundCategory.BLOCKS, 1.0f, 1.1f);
+            sw.playSound(null, pos, SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundCategory.BLOCKS, 0.9f, 1.2f);
             return;
         }
+
+        // Flat functional sticker (chest, barrel, crafting_table, anvil, enchanting_table) glued to wall/floor!
+        if ("chest".equals(id) || "doodle_chest".equals(id) || "barrel".equals(id)
+                || "crafting_table".equals(id) || "anvil".equals(id) || "enchanting_table".equals(id)) {
+            String func = "doodle_chest".equals(id) ? "chest" : id;
+            sw.setBlockState(pos, ModBlocks.DOODLE_STICKER.getDefaultState().with(DoodleStickerBlock.FACING, stickFace));
+            if (sw.getBlockEntity(pos) instanceof DoodleStickerBlockEntity sticker) {
+                sticker.configure(sketchB64, func);
+            }
+            sw.playSound(null, pos, SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundCategory.BLOCKS, 0.9f, 1.2f);
+            return;
+        }
+
         Identifier parsed = Identifier.tryParse("minecraft:" + id);
         Block block = parsed != null ? Registries.BLOCK.get(parsed) : Blocks.AIR;
         if (block == Blocks.AIR) block = ModBlocks.DOODLE_BLOCK;

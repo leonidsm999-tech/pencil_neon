@@ -25,17 +25,21 @@ public class DoodleFriendRenderer extends EntityRenderer<DoodleFriendEntity> {
     @Override
     public void render(DoodleFriendEntity entity, float yaw, float tickDelta, MatrixStack matrices,
                        VertexConsumerProvider vertexConsumers, int light) {
+        boolean angry = entity.isAngry();
+        boolean staying = entity.getCommandMode() == DoodleFriendEntity.MODE_STAY && !angry;
+
         matrices.push();
-        float hop = (float) Math.abs(Math.sin((entity.age + tickDelta) * 0.25f)) * 0.12f;
+        float hop = staying ? 0.0f : (float) Math.abs(Math.sin((entity.age + tickDelta) * (angry ? 0.55f : 0.25f))) * (angry ? 0.18f : 0.11f);
         matrices.translate(0.0, 1.0 + hop, 0.0);
         matrices.multiply(this.dispatcher.getRotation());
-        float wobble = (float) Math.sin((entity.age + tickDelta) * 0.35f) * 4.5f;
+
+        float wobble = staying ? 0.0f : (float) Math.sin((entity.age + tickDelta) * (angry ? 0.95f : 0.35f)) * (angry ? 10.0f : 4.5f);
         matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(wobble));
 
         VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(getTexture(entity)));
         MatrixStack.Entry entry = matrices.peek();
         int fullbright = LightmapTextureManager.MAX_LIGHT_COORDINATE;
-        int gb = entity.hurtTime > 0 ? 150 : 255;
+        int gb = (entity.hurtTime > 0 || angry) ? 145 : 255;
 
         vc.vertex(entry, -0.85f, -1.0f, 0.0f).color(255, gb, gb, 255).texture(0, 1).overlay(OverlayTexture.DEFAULT_UV).light(fullbright).normal(entry, 0, 0, 1);
         vc.vertex(entry, 0.85f, -1.0f, 0.0f).color(255, gb, gb, 255).texture(1, 1).overlay(OverlayTexture.DEFAULT_UV).light(fullbright).normal(entry, 0, 0, 1);

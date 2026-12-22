@@ -25,6 +25,10 @@ public class DoodleStructureBuilder {
     }
 
     public static void buildAt(ServerWorld world, ServerPlayerEntity player, BlockPos rawOrigin, SketchResult res, byte[] pngBytes) {
+        buildAt(world, player, rawOrigin, res, pngBytes, false);
+    }
+
+    public static void buildAt(ServerWorld world, ServerPlayerEntity player, BlockPos rawOrigin, SketchResult res, byte[] pngBytes, boolean lookingDown) {
         Direction facing = player.getHorizontalFacing();
         Random rand = new Random();
         int q = res.quality();
@@ -46,15 +50,26 @@ public class DoodleStructureBuilder {
             case "gazebo" -> buildGazebo(world, groundOrigin, facing, q);
             case "stairs" -> {
                 double horizDist = Math.hypot(rawOrigin.getX() - player.getX(), rawOrigin.getZ() - player.getZ());
-                BlockPos start = horizDist < 3.5 ? player.getBlockPos().offset(facing, 1) : groundOrigin;
-                buildStairs(world, start, facing, Math.max(res.height() + 2, 7), q);
+                BlockPos start = (lookingDown || horizDist < 3.5) ? player.getBlockPos().offset(facing, 1) : groundOrigin;
+                if (lookingDown) {
+                    buildStairsDown(world, start, facing, Math.max(res.height() + 3, 9), q);
+                } else {
+                    buildStairs(world, start, facing, Math.max(res.height() + 2, 7), q);
+                }
             }
             case "well" -> buildWell(world, groundOrigin, facing, q);
             case "tree" -> buildTree(world, groundOrigin, q);
             case "fence" -> buildFence(world, groundOrigin, facing, Math.max(res.width() + 2, 9));
             case "wall" -> buildWall(world, groundOrigin, facing, Math.max(res.width() + 2, 9), Math.max(res.height(), 4), q, rand);
             case "door_tunnel" -> buildDoorTunnel(world, rawOrigin, facing);
-            case "ladder" -> buildLadder(world, rawOrigin, facing, Math.max(res.height(), 7));
+            case "ladder" -> {
+                if (lookingDown) {
+                    BlockPos start = player.getBlockPos().offset(facing, 1);
+                    buildLadderDown(world, start, facing, Math.max(res.height() + 3, 10));
+                } else {
+                    buildLadder(world, rawOrigin, facing, Math.max(res.height(), 7));
+                }
+            }
             default -> extrude2DSketch(world, groundOrigin, facing, pngBytes, q);
         }
     }
@@ -530,6 +545,53 @@ public class DoodleStructureBuilder {
             world.setBlockState(p, Blocks.LADDER.getDefaultState()
                     .with(LadderBlock.FACING, facing.getOpposite()));
         }
+    }
+
+        // Descending staircase carved downward & forward so you can walk down into caves/cliffs!
+    private static void buildStairsDown(ServerWorld world, BlockPos origin, Direction facing, int steps, int q) {
+        Direction side = facing.rotateYClockwise();
+        int halfW = (q >= 5) ? 1 : 0;
+        for (int i = 0; i < steps; i++) {
+            BlockPos step = origin.offset(facing, i).down(i + 1);
+            for (int s = -halfW; s <= halfW; s++) {
+                world.setBlockState(step.offset(side, s), ModBlocks.DOODLE_BLOCK.getDefaultState());
+                // Carve 3 blocks of headroom above each descending step
+                for (int clearY = 1; clearY <= 3; clearY++) {
+                    BlockPos c = step.offset(side, s).up(clearY);
+                    if (world.getBlockState(c).getHardness(world, c) >= 0) {
+                        world.setBlockState(c, Blocks.AIR.getDefaultState());
+                    }
+                }
+            }
+            if (q >= 5) {
+                world.setBlockState(step.offset(side, -halfW - 1).up(1), ModBlocks.DOODLE_FENCE.getDefaultState());
+                world.setBlockState(step.offset(side, halfW + 1).up(1), ModBlocks.DOODLE_FENCE.getDefaultState());
+            }
+        }
+    }
+
+    // Vertical shaft with ladders going DOWN so you can climb down cliffs or dig into the ground!
+    private static void buildLadderDown(ServerWorld world, BlockPos origin, Direction facing, int depth) {
+        for (int d = 0; d < depth; d++) {
+            BlockPos p = origin.down(d);
+            if (world.getBlockState(p).getHardness(world, p) < 0) break; // Stop at bedrock
+            BlockPos back = p.offset(facing);
+            if (world.getBlockState(back).isAir() || world.getBlockState(back).isReplaceable()) {
+                world.setBlockState(back, ModBlocks.DOODLE_BLOCK.getDefaultState());
+            }
+            world.setBlockState(p, Blocks.LADDER.getDefaultState()
+                    .with(LadderBlock.FACING, facing.getOpposite()));
+        }
+        // Small landing pocket at the bottom
+        BlockPos bottom = origin.down(depth - 1);
+        BlockPos pocket = bottom.offset(facing.getOpposite());
+        if (world.getBlockState(pocket).getHardness(world, pocket) >= 0) {
+            world.setBlockState(pocket, Blocks.AIR.getDefaultState());
+        }
+        if (world.getBlockState(pocket.up()).getHardness(world, pocket.up()) >= 0) {
+            world.setBlockState(pocket.up(), Blocks.AIR.getDefaultState());
+        }
+        world.setBlockState(bottom.down(), ModBlocks.DOODLE_BLOCK.getDefaultState());
     }
 
     // High-resolution 16x16 2D->3D extrusion so custom drawings faithfully match the player's actual sketch!

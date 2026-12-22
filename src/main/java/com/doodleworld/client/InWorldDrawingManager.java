@@ -34,6 +34,8 @@ public class InWorldDrawingManager {
     private static long processingStartMs = 0L;
     private static boolean worldMode = false;
     private static int pencilTier = 1;
+    private static int anchoredFaceOrdinal = -1;
+    private static boolean anchoredLookingDown = false;
     private static boolean waitForRmbRelease = false;
 
     private static Vec3d planeOrigin = Vec3d.ZERO;
@@ -179,9 +181,12 @@ public class InWorldDrawingManager {
         Vec3d look = client.player.getRotationVec(tickDelta).normalize();
 
         // If looking down at the ground (pitch > 40 deg) even in World mode -> anchor flat at feet/ground so bridges can be drawn right under your feet!
-        boolean lookingDown = client.player.getPitch() > 40.0f;
+        boolean lookingDown = client.player.getPitch() > 38.0f;
+        anchoredLookingDown = lookingDown;
+        anchoredFaceOrdinal = -1;
 
-        if ((!isWorldMode || lookingDown) && client.crosshairTarget instanceof BlockHitResult bhr && bhr.getType() == HitResult.Type.BLOCK) {
+        if (client.crosshairTarget instanceof BlockHitResult bhr && bhr.getType() == HitResult.Type.BLOCK && (!isWorldMode || lookingDown || eye.distanceTo(bhr.getPos()) <= 5.5)) {
+            anchoredFaceOrdinal = bhr.getSide().getId();
             Vec3d normal = Vec3d.of(bhr.getSide().getVector()).normalize();
             planeNormal = normal;
             planeOrigin = bhr.getPos().add(normal.multiply(0.025));
@@ -198,6 +203,7 @@ public class InWorldDrawingManager {
         } else if (lookingDown && isWorldMode) {
             // Looking down over a chasm/void: anchor horizontal plane right under player's feet!
             planeNormal = new Vec3d(0, 1, 0);
+            anchoredFaceOrdinal = net.minecraft.util.math.Direction.UP.getId();
             planeOrigin = new Vec3d(client.player.getX(), client.player.getY() + 0.03, client.player.getZ());
             Vec3d flatLook = new Vec3d(look.x, 0, look.z);
             if (flatLook.lengthSquared() < 0.001) flatLook = new Vec3d(0, 0, 1);
@@ -297,7 +303,8 @@ public class InWorldDrawingManager {
 
             ClientPlayNetworking.send(new SubmitSketchPayload(
                     out.toByteArray(), worldMode, pencilTier,
-                    spawnCenter.x, spawnCenter.y, spawnCenter.z
+                    spawnCenter.x, spawnCenter.y, spawnCenter.z,
+                    anchoredFaceOrdinal, anchoredLookingDown
             ));
         } catch (Exception ignored) {
             clear();

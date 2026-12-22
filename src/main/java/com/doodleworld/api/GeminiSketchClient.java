@@ -3,6 +3,7 @@ package com.doodleworld.api;
 import com.doodleworld.DoodleWorldMod;
 import com.doodleworld.config.DoodleConfig;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -29,20 +30,19 @@ public class GeminiSketchClient {
     private static final Map<String, SketchResult> CACHE = new ConcurrentHashMap<>();
 
     private static final String ITEM_PROMPT =
-            "You are a strict, honest art critic judging a hand-drawn Minecraft sketch. Return JSON only: " +
-            "{\"t\":\"i\",\"id\":\"exact_minecraft_item_id\",\"q\":0..10,\"c\":\"short witty Russian comment <=5 words\"}. " +
-            "GRADING RULES (BE STRICT): q=0 if unrecognizable scribble; q=1..3 crude/sloppy; q=4..6 normal recognizable sketch (MOST drawings belong here); " +
-            "q=7..8 genuinely neat and detailed; q=9..10 ONLY for exceptional masterpiece art (very rare). " +
-            "Examples of id: iron_sword, iron_pickaxe, iron_axe, iron_shovel, bow, shield, apple, bread, torch, bucket, chest, furnace, crafting_table, red_bed, oak_boat, compass, clock, diamond.";
+            "You are a strict, honest art critic judging a hand-drawn Minecraft sketch. Return valid JSON ONLY with integer q (0 to 10): " +
+            "{\"t\":\"i\",\"id\":\"iron_sword\",\"q\":5,\"c\":\"Короткий комментарий на русском\"}. " +
+            "GRADING (BE STRICT): q=0 total scribble; q=1..3 sloppy; q=4..6 normal sketch; q=7..8 neat detailed; q=9..10 rare masterpiece. " +
+            "Examples of id: iron_sword, iron_pickaxe, iron_axe, iron_shovel, bow, shield, apple, bread, torch, bucket, chest, furnace, crafting_table, anvil, barrel, enchanting_table, red_bed, oak_boat, compass, clock, ladder, diamond.";
 
     private static final String WORLD_PROMPT =
-            "You are a strict, honest art critic judging a hand-drawn sketch to build in a Minecraft world. Return JSON only: " +
-            "{\"t\":\"s|f|b\",\"d\":\"house|tower|bridge|castle|pyramid|arch|gazebo|stairs|well|tree|wall|fence|door_tunnel|ladder|extrude\",\"id\":\"mc_id_if_b\",\"w\":5..13,\"h\":4..13,\"q\":0..10,\"c\":\"short witty Russian comment <=5 words\"}. " +
+            "You are a strict, honest art critic judging a hand-drawn sketch to place in a Minecraft world. Return valid JSON ONLY with integer w, h, q: " +
+            "{\"t\":\"s\",\"d\":\"house\",\"id\":\"\",\"w\":7,\"h\":6,\"q\":5,\"c\":\"Короткий комментарий на русском\"}. " +
             "TYPE RULES: " +
-            "1) t=\"f\" if the sketch is a person, character, smiley face, pet, animal, golem, or friendly creature. " +
-            "2) t=\"b\" if the sketch is a single functional block: chest, furnace, crafting_table, barrel, red_bed, torch, anvil, enchanting_table. " +
-            "3) t=\"s\" for structures: house, tower, bridge, castle, pyramid, arch, gazebo, stairs, well, tree, wall, fence, door_tunnel, ladder, or extrude (for custom shapes/statues/symbols). " +
-            "GRADING RULES (BE STRICT): q=0 total scribble; q=1..3 very simple/two lines (builds minimal version); q=4..7 normal sketch (builds solid version); q=8..10 detailed/beautiful drawing (builds grand ornate version!).";
+            "1) t=\"f\" for a person, character, smiley face, pet, animal, golem, or friendly creature. " +
+            "2) t=\"b\" for a single functional block to stick on a wall/floor: chest, furnace, crafting_table, barrel, anvil, enchanting_table, red_bed, torch (put id in \"id\"). " +
+            "3) t=\"s\" for structures, set \"d\" to one of: house, tower, bridge, castle, pyramid, arch, gazebo, stairs, well, tree, wall, fence, door_tunnel, ladder (two vertical rails with horizontal rungs), extrude. " +
+            "GRADING (BE STRICT): q=0 total scribble; q=1..3 simple/minimal; q=4..7 normal; q=8..10 detailed masterpiece.";
 
     public record TestResult(boolean success, long latencyMs, String message) {}
 
@@ -159,8 +159,10 @@ public class GeminiSketchClient {
                 }
             } catch (Exception e) {
                 DoodleWorldMod.LOGGER.error("Gemini sketch analysis error", e);
+                String shortMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                if (shortMsg.length() > 36) shortMsg = shortMsg.substring(0, 36);
                 return new SketchResult(worldMode ? "s" : "i", "stick", 0,
-                        "Ошибка API: " + e.getClass().getSimpleName(), "extrude", 5, 4);
+                        "Ошибка API: " + shortMsg, "extrude", 5, 4);
             }
         });
     }
@@ -186,8 +188,9 @@ public class GeminiSketchClient {
         contents.add(content);
         root.add("contents", contents);
 
+        // Generous maxOutputTokens so reasoning/thinking models never truncate the JSON!
         JsonObject genConfig = new JsonObject();
-        genConfig.addProperty("maxOutputTokens", 300);
+        genConfig.addProperty("maxOutputTokens", 600);
         genConfig.addProperty("responseMimeType", "application/json");
         root.add("generationConfig", genConfig);
 
@@ -198,11 +201,13 @@ public class GeminiSketchClient {
         JsonObject root = JsonParser.parseString(jsonBody).getAsJsonObject();
         JsonArray candidates = root.getAsJsonArray("candidates");
         if (candidates == null || candidates.isEmpty()) {
-            throw new IllegalStateException("No candidates in Gemini response");
+            throw new IllegalStateException("Пустой ответ от модели");
         }
-        JsonArray parts = candidates.get(0).getAsJsonObject()
-                .getAsJsonObject("content")
-                .getAsJsonArray("parts");
+        JsonObject firstCand = candidates.get(0).getAsJsonObject();
+        if (!firstCand.has("content")) {
+            throw new IllegalStateException("Ответ заблокирован фильтром");
+        }
+        JsonArray parts = firstCand.getAsJsonObject("content").getAsJsonArray("parts");
 
         String text = "";
         for (int i = parts.size() - 1; i >= 0; i--) {
@@ -223,13 +228,16 @@ public class GeminiSketchClient {
         }
 
         JsonObject obj = JsonParser.parseString(text).getAsJsonObject();
-        String rawT = obj.has("t") ? obj.get("t").getAsString().toLowerCase(Locale.ROOT).trim() : (worldMode ? "s" : "i");
-        String rawId = obj.has("id") ? obj.get("id").getAsString() : "";
-        String rawD = obj.has("d") ? obj.get("d").getAsString() : "";
-        int q = obj.has("q") ? Math.max(0, Math.min(10, obj.get("q").getAsInt())) : 5;
-        String c = obj.has("c") ? obj.get("c").getAsString() : "Готово!";
-        int w = obj.has("w") ? Math.max(5, Math.min(15, obj.get("w").getAsInt())) : 7;
-        int h = obj.has("h") ? Math.max(4, Math.min(15, obj.get("h").getAsInt())) : 6;
+        String rawT = safeStr(obj, "t", worldMode ? "s" : "i").toLowerCase(Locale.ROOT).trim();
+        String rawId = safeStr(obj, "id", "");
+        String rawD = safeStr(obj, "d", "");
+        int q = Math.max(0, Math.min(10, safeInt(obj, "q", 5)));
+        String c = safeStr(obj, "c", "Готово!");
+        int w = Math.max(5, Math.min(15, safeInt(obj, "w", 7)));
+        int h = Math.max(4, Math.min(15, safeInt(obj, "h", 6)));
+
+        String structType = normalizeStructureType(rawD, rawId);
+        String itemId = normalizeItemId(rawId);
 
         String t;
         if (rawT.startsWith("f") || rawT.startsWith("e")) {
@@ -237,16 +245,43 @@ public class GeminiSketchClient {
         } else if (rawT.startsWith("b")) {
             t = "b";
         } else if (worldMode) {
-            String normId = normalizeItemId(rawId);
-            t = isPlaceableBlockId(normId) ? "b" : "s";
+            if ("ladder".equals(structType) || "stairs".equals(structType)) {
+                t = "s";
+            } else {
+                t = isPlaceableBlockId(itemId) ? "b" : "s";
+            }
         } else {
             t = "i";
         }
 
-        String structType = normalizeStructureType(rawD, rawId);
-        String itemId = normalizeItemId(rawId);
-
         return new SketchResult(t, itemId, q, c, structType, w, h);
+    }
+
+    private static String safeStr(JsonObject obj, String key, String def) {
+        if (!obj.has(key)) return def;
+        JsonElement el = obj.get(key);
+        if (el == null || el.isJsonNull()) return def;
+        try {
+            return el.getAsString();
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    private static int safeInt(JsonObject obj, String key, int def) {
+        if (!obj.has(key)) return def;
+        JsonElement el = obj.get(key);
+        if (el == null || el.isJsonNull()) return def;
+        try {
+            return (int) Math.round(el.getAsDouble());
+        } catch (Exception e) {
+            try {
+                String s = el.getAsString().replaceAll("[^0-9-].*$", "");
+                return s.isEmpty() ? def : Integer.parseInt(s);
+            } catch (Exception ignored) {
+                return def;
+            }
+        }
     }
 
     public static boolean isPlaceableBlockId(String id) {
@@ -259,11 +294,12 @@ public class GeminiSketchClient {
 
     private static String normalizeStructureType(String d, String id) {
         String s = (d + " " + id).toLowerCase(Locale.ROOT);
+        if (s.contains("ladder") || s.contains("лестниц") || s.contains("стремянк")) return "ladder";
+        if (s.contains("stair") || s.contains("ступен")) return "stairs";
         if (s.contains("castle") || s.contains("fort") || s.contains("замок") || s.contains("крепост")) return "castle";
         if (s.contains("pyramid") || s.contains("пирамид")) return "pyramid";
         if (s.contains("gazebo") || s.contains("pavilion") || s.contains("беседк") || s.contains("навес")) return "gazebo";
         if (s.contains("arch") || s.contains("gate") || s.contains("арк") || s.contains("ворот")) return "arch";
-        if (s.contains("stair") || s.contains("ступен")) return "stairs";
         if (s.contains("well") || s.contains("колод")) return "well";
         if (s.contains("tree") || s.contains("дерев")) return "tree";
         if (s.contains("house") || s.contains("home") || s.contains("cabin") || s.contains("дом")) return "house";
@@ -272,7 +308,6 @@ public class GeminiSketchClient {
         if (s.contains("fence") || s.contains("railing") || s.contains("забор")) return "fence";
         if (s.contains("wall") || s.contains("стен")) return "wall";
         if (s.contains("door") || s.contains("двер")) return "door_tunnel";
-        if (s.contains("ladder") || s.contains("лестниц")) return "ladder";
         return "extrude";
     }
 
@@ -297,7 +332,10 @@ public class GeminiSketchClient {
             case "chest", "сундук", "box", "коробка" -> "chest";
             case "furnace", "печь", "печка" -> "furnace";
             case "workbench", "верстак" -> "crafting_table";
-            case "enchantment_table" -> "enchanting_table";
+            case "anvil", "наковальня" -> "anvil";
+            case "barrel", "бочка" -> "barrel";
+            case "enchantment_table", "стол_чар" -> "enchanting_table";
+            case "ladder", "лестница" -> "ladder";
             case "bucket", "ведро" -> "bucket";
             case "torch", "факел" -> "torch";
             case "compass", "компас" -> "compass";
@@ -394,7 +432,8 @@ public class GeminiSketchClient {
 
         if (worldMode) {
             if (ratio > 1.9f) return new SketchResult("s", "bridge", quality, "Оффлайн: мост!", "bridge", 9, 3);
-            if (ratio < 0.55f) return new SketchResult("s", "tower", quality, "Оффлайн: башня!", "tower", 5, 8);
+            if (ratio < 0.45f) return new SketchResult("s", "ladder", quality, "Оффлайн: лестница!", "ladder", 3, 8);
+            if (ratio < 0.65f) return new SketchResult("s", "tower", quality, "Оффлайн: башня!", "tower", 5, 8);
             return new SketchResult("s", "extrude", quality, "Оффлайн: твоя фигура!", "extrude", 7, 7);
         } else {
             if (ratio < 0.6f) return new SketchResult("i", "iron_sword", quality, "Оффлайн: меч!", "extrude", 5, 4);

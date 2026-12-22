@@ -4,6 +4,8 @@ import com.doodleworld.api.GeminiSketchClient;
 import com.doodleworld.block.DoodleChestBlock;
 import com.doodleworld.block.DoodleChestBlockEntity;
 import com.doodleworld.block.DoodleFurnaceBlockEntity;
+import com.doodleworld.block.DoodleStickerBlock;
+import com.doodleworld.block.DoodleStickerBlockEntity;
 import com.doodleworld.component.CustomDoodleData;
 import com.doodleworld.config.DoodleConfig;
 import com.doodleworld.network.ModNetworking;
@@ -120,30 +122,40 @@ public class DoodleWorldMod implements ModInitializer {
             BlockPos placePos = hitResult.getBlockPos().offset(hitResult.getSide());
             if (!world.getBlockState(placePos).isReplaceable()) return ActionResult.PASS;
 
-            if (stack.isOf(Items.CHEST)) {
+            String stickerFunc = null;
+            if (stack.isOf(Items.CHEST)) stickerFunc = "chest";
+            else if (stack.isOf(Items.BARREL)) stickerFunc = "barrel";
+            else if (stack.isOf(Items.CRAFTING_TABLE)) stickerFunc = "crafting_table";
+            else if (stack.isOf(Items.ANVIL)) stickerFunc = "anvil";
+            else if (stack.isOf(Items.ENCHANTING_TABLE)) stickerFunc = "enchanting_table";
+
+            if (stickerFunc != null) {
                 if (!world.isClient) {
-                    world.setBlockState(placePos, ModBlocks.DOODLE_CHEST.getDefaultState()
-                            .with(DoodleChestBlock.FACING, player.getHorizontalFacing().getOpposite()));
-                    if (world.getBlockEntity(placePos) instanceof DoodleChestBlockEntity chest) {
+                    world.setBlockState(placePos, ModBlocks.DOODLE_STICKER.getDefaultState()
+                            .with(DoodleStickerBlock.FACING, hitResult.getSide()));
+                    if (world.getBlockEntity(placePos) instanceof DoodleStickerBlockEntity sticker) {
                         CustomDoodleData data = stack.get(ModComponents.DOODLE_DATA);
-                        if (data != null) chest.setPixelsBase64(data.pixelsBase64());
+                        sticker.configure(data != null ? data.pixelsBase64() : "", stickerFunc);
                     }
                     if (!player.getAbilities().creativeMode) stack.decrement(1);
-                    world.playSound(null, placePos, SoundEvents.BLOCK_WOOD_PLACE, SoundCategory.BLOCKS, 1.0f, 1.1f);
+                    world.playSound(null, placePos, SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundCategory.BLOCKS, 0.9f, 1.2f);
                 }
                 return ActionResult.SUCCESS;
             }
 
             if (stack.isOf(Items.FURNACE)) {
                 if (!world.isClient) {
+                    var face = hitResult.getSide().getAxis().isHorizontal()
+                            ? hitResult.getSide()
+                            : player.getHorizontalFacing().getOpposite();
                     world.setBlockState(placePos, ModBlocks.DOODLE_FURNACE.getDefaultState()
-                            .with(AbstractFurnaceBlock.FACING, player.getHorizontalFacing().getOpposite()));
+                            .with(AbstractFurnaceBlock.FACING, face));
                     if (world.getBlockEntity(placePos) instanceof DoodleFurnaceBlockEntity furnace) {
                         CustomDoodleData data = stack.get(ModComponents.DOODLE_DATA);
                         if (data != null) furnace.setPixelsBase64(data.pixelsBase64());
                     }
                     if (!player.getAbilities().creativeMode) stack.decrement(1);
-                    world.playSound(null, placePos, SoundEvents.BLOCK_STONE_PLACE, SoundCategory.BLOCKS, 1.0f, 1.1f);
+                    world.playSound(null, placePos, SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundCategory.BLOCKS, 0.9f, 1.2f);
                 }
                 return ActionResult.SUCCESS;
             }

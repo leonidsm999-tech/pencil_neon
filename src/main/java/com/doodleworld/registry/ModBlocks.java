@@ -1,10 +1,7 @@
 package com.doodleworld.registry;
 
 import com.doodleworld.DoodleWorldMod;
-import com.doodleworld.block.DoodleChestBlock;
-import com.doodleworld.block.DoodleChestBlockEntity;
-import com.doodleworld.block.DoodleFurnaceBlock;
-import com.doodleworld.block.DoodleFurnaceBlockEntity;
+import com.doodleworld.block.*;
 import net.minecraft.block.*;
 import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.item.BlockItem;
@@ -56,9 +53,18 @@ public class ModBlocks {
 
     public static final Block DOODLE_FURNACE = registerBlock("doodle_furnace",
             new DoodleFurnaceBlock(AbstractBlock.Settings.create()
-                    .strength(2.0f, 3.5f)
-                    .sounds(BlockSoundGroup.STONE)
+                    .strength(1.0f, 2.0f)
+                    .sounds(BlockSoundGroup.WOOL)
+                    .nonOpaque()
+                    .noCollision()
                     .luminance(state -> state.get(AbstractFurnaceBlock.LIT) ? 13 : 0)));
+
+    public static final Block DOODLE_STICKER = registerBlock("doodle_sticker",
+            new DoodleStickerBlock(AbstractBlock.Settings.create()
+                    .strength(0.8f, 2.0f)
+                    .sounds(BlockSoundGroup.WOOL)
+                    .nonOpaque()
+                    .noCollision()));
 
     public static final BlockEntityType<DoodleChestBlockEntity> DOODLE_CHEST_BE = Registry.register(
             Registries.BLOCK_ENTITY_TYPE,
@@ -72,6 +78,12 @@ public class ModBlocks {
             BlockEntityType.Builder.create(DoodleFurnaceBlockEntity::new, DOODLE_FURNACE).build()
     );
 
+    public static final BlockEntityType<DoodleStickerBlockEntity> DOODLE_STICKER_BE = Registry.register(
+            Registries.BLOCK_ENTITY_TYPE,
+            Identifier.of(DoodleWorldMod.MOD_ID, "doodle_sticker"),
+            BlockEntityType.Builder.create(DoodleStickerBlockEntity::new, DOODLE_STICKER).build()
+    );
+
     private static Block registerBlock(String name, Block block) {
         Identifier id = Identifier.of(DoodleWorldMod.MOD_ID, name);
         Registry.register(Registries.ITEM, id, new BlockItem(block, new Item.Settings()));
@@ -81,7 +93,7 @@ public class ModBlocks {
     public static boolean isDoodleBlock(Block block) {
         return block == DOODLE_BLOCK || block == DOODLE_ROOF || block == DOODLE_DOOR
                 || block == DOODLE_GLASS || block == DOODLE_FENCE
-                || block == DOODLE_CHEST || block == DOODLE_FURNACE;
+                || block == DOODLE_CHEST || block == DOODLE_FURNACE || block == DOODLE_STICKER;
     }
 
     public static void register() {

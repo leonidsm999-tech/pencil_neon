@@ -147,6 +147,7 @@ public class DoodleWorldClient implements ClientModInitializer {
         EntityRendererRegistry.register(ModEntities.DOODLE_FRIEND, DoodleFriendRenderer::new);
         BlockEntityRendererFactories.register(ModBlocks.DOODLE_CHEST_BE, DoodleChestBlockEntityRenderer::new);
         BlockEntityRendererFactories.register(ModBlocks.DOODLE_FURNACE_BE, DoodleFurnaceBlockEntityRenderer::new);
+        BlockEntityRendererFactories.register(ModBlocks.DOODLE_STICKER_BE, DoodleStickerBlockEntityRenderer::new);
 
         BlockRenderLayerMap.INSTANCE.putBlock(ModBlocks.DOODLE_DOOR, RenderLayer.getCutout());
         BlockRenderLayerMap.INSTANCE.putBlock(ModBlocks.DOODLE_GLASS, RenderLayer.getCutout());

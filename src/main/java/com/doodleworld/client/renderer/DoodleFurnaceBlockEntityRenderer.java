@@ -39,16 +39,17 @@ public class DoodleFurnaceBlockEntityRenderer implements BlockEntityRenderer<Doo
             default -> 0.0f;
         };
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(rotY));
-        matrices.translate(0.0, 0.0, 0.506);
+        // Glue flat against the back wall!
+        matrices.translate(0.0, 0.0, -0.49);
 
         VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(tex));
         MatrixStack.Entry entry = matrices.peek();
         int fullbright = LightmapTextureManager.MAX_LIGHT_COORDINATE;
 
-        vc.vertex(entry, -0.46f, -0.46f, 0.0f).color(255, 255, 255, 255).texture(0, 1).overlay(overlay).light(fullbright).normal(entry, 0, 0, 1);
-        vc.vertex(entry, 0.46f, -0.46f, 0.0f).color(255, 255, 255, 255).texture(1, 1).overlay(overlay).light(fullbright).normal(entry, 0, 0, 1);
-        vc.vertex(entry, 0.46f, 0.46f, 0.0f).color(255, 255, 255, 255).texture(1, 0).overlay(overlay).light(fullbright).normal(entry, 0, 0, 1);
-        vc.vertex(entry, -0.46f, 0.46f, 0.0f).color(255, 255, 255, 255).texture(0, 0).overlay(overlay).light(fullbright).normal(entry, 0, 0, 1);
+        vc.vertex(entry, -0.48f, -0.48f, 0.0f).color(255, 255, 255, 255).texture(0, 1).overlay(overlay).light(fullbright).normal(entry, 0, 0, 1);
+        vc.vertex(entry, 0.48f, -0.48f, 0.0f).color(255, 255, 255, 255).texture(1, 1).overlay(overlay).light(fullbright).normal(entry, 0, 0, 1);
+        vc.vertex(entry, 0.48f, 0.48f, 0.0f).color(255, 255, 255, 255).texture(1, 0).overlay(overlay).light(fullbright).normal(entry, 0, 0, 1);
+        vc.vertex(entry, -0.48f, 0.48f, 0.0f).color(255, 255, 255, 255).texture(0, 0).overlay(overlay).light(fullbright).normal(entry, 0, 0, 1);
 
         matrices.pop();
     }
