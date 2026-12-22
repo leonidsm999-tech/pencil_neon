@@ -5,14 +5,15 @@ import com.doodleworld.client.InWorldDrawingManager;
 import com.doodleworld.client.renderer.DoodleDragonRenderer;
 import com.doodleworld.client.renderer.DoodleMobRenderer;
 import com.doodleworld.network.ModNetworking;
+import com.doodleworld.network.ToggleModePayload;
 import com.doodleworld.registry.ModBlocks;
 import com.doodleworld.registry.ModEntities;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.render.RenderLayer;
@@ -22,6 +23,7 @@ import org.lwjgl.glfw.GLFW;
 public class DoodleWorldClient implements ClientModInitializer {
     public static KeyBinding KEY_MATERIALIZE;
     public static KeyBinding KEY_CLEAR_SKETCH;
+    public static KeyBinding KEY_TOGGLE_MODE;
     public static KeyBinding KEY_API_MENU;
 
     @Override
@@ -32,6 +34,8 @@ public class DoodleWorldClient implements ClientModInitializer {
                 "key.doodleworld.materialize", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "category.doodleworld"));
         KEY_CLEAR_SKETCH = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.doodleworld.clear_sketch", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_X, "category.doodleworld"));
+        KEY_TOGGLE_MODE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.doodleworld.toggle_mode", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "category.doodleworld"));
         KEY_API_MENU = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.doodleworld.api_menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "category.doodleworld"));
 
@@ -40,17 +44,18 @@ public class DoodleWorldClient implements ClientModInitializer {
             while (KEY_API_MENU.wasPressed()) {
                 client.setScreen(new ApiSettingsScreen());
             }
+            while (KEY_TOGGLE_MODE.wasPressed()) {
+                ClientPlayNetworking.send(new ToggleModePayload());
+            }
             while (KEY_MATERIALIZE.wasPressed()) {
                 InWorldDrawingManager.materialize(client);
             }
             while (KEY_CLEAR_SKETCH.wasPressed()) {
                 InWorldDrawingManager.clear();
             }
-            InWorldDrawingManager.onClientTick(client);
         });
 
         WorldRenderEvents.AFTER_TRANSLUCENT.register(InWorldDrawingManager::onWorldRender);
-        HudRenderCallback.EVENT.register(InWorldDrawingManager::onHudRender);
 
         EntityRendererRegistry.register(ModEntities.DOODLE_MOB, DoodleMobRenderer::new);
         EntityRendererRegistry.register(ModEntities.DOODLE_DRAGON, DoodleDragonRenderer::new);

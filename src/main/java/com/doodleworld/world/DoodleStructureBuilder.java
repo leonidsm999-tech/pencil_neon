@@ -23,17 +23,29 @@ public class DoodleStructureBuilder {
         buildAt(world, player, origin, res, pngBytes);
     }
 
-    public static void buildAt(ServerWorld world, ServerPlayerEntity player, BlockPos origin, SketchResult res, byte[] pngBytes) {
+    public static void buildAt(ServerWorld world, ServerPlayerEntity player, BlockPos rawOrigin, SketchResult res, byte[] pngBytes) {
         Direction facing = player.getHorizontalFacing();
         Random rand = new Random();
+        BlockPos groundOrigin = snapToGround(world, rawOrigin);
 
         switch (res.structType()) {
-            case "house" -> buildHouse(world, origin, facing, res.width(), res.height(), res.quality(), rand);
-            case "wall" -> buildWall(world, origin, facing, res.width(), res.height(), res.quality(), rand);
-            case "bridge" -> buildBridge(world, origin, facing, Math.max(res.width(), 7));
-            case "tower" -> buildTower(world, origin, res.width(), Math.max(res.height(), 7));
-            default -> extrude2DSketch(world, origin, facing, pngBytes);
+            case "house" -> buildHouse(world, groundOrigin, facing, res.width(), res.height(), res.quality(), rand);
+            case "wall" -> buildWall(world, groundOrigin, facing, res.width(), res.height(), res.quality(), rand);
+            case "bridge" -> buildBridge(world, rawOrigin, facing, Math.max(res.width(), 7));
+            case "tower" -> buildTower(world, groundOrigin, res.width(), Math.max(res.height(), 7));
+            default -> extrude2DSketch(world, groundOrigin, facing, pngBytes);
         }
+    }
+
+    private static BlockPos snapToGround(ServerWorld world, BlockPos pos) {
+        BlockPos cur = pos;
+        for (int i = 0; i < 12; i++) {
+            if (!world.getBlockState(cur.down()).isAir() && !world.getBlockState(cur.down()).isReplaceable()) {
+                return cur;
+            }
+            cur = cur.down();
+        }
+        return pos;
     }
 
     private static void buildHouse(ServerWorld world, BlockPos origin, Direction facing, int w, int h, int q, Random rand) {
@@ -45,11 +57,17 @@ public class DoodleStructureBuilder {
             for (int z = -half; z <= half; z++) {
                 world.setBlockState(center.add(x, -1, z), ModBlocks.DOODLE_BLOCK.getDefaultState());
                 boolean isEdge = Math.abs(x) == half || Math.abs(z) == half;
+                boolean isCorner = Math.abs(x) == half && Math.abs(z) == half;
                 for (int y = 0; y < h; y++) {
                     BlockPos p = center.add(x, y, z);
                     if (isEdge) {
-                        if (q <= 3 && rand.nextFloat() < 0.18f) continue;
-                        world.setBlockState(p, ModBlocks.DOODLE_BLOCK.getDefaultState());
+                        if (q <= 3 && !isCorner && rand.nextFloat() < 0.16f) continue;
+                        // Simple window cutouts on middle wall height
+                        if (y == 1 && !isCorner && (Math.abs(x) == 1 || Math.abs(z) == 1) && q >= 4) {
+                            world.setBlockState(p, Blocks.GLASS_PANE.getDefaultState());
+                        } else {
+                            world.setBlockState(p, ModBlocks.DOODLE_BLOCK.getDefaultState());
+                        }
                     } else {
                         world.setBlockState(p, Blocks.AIR.getDefaultState());
                     }
@@ -57,6 +75,7 @@ public class DoodleStructureBuilder {
             }
         }
 
+        // Triangular pitched roof
         for (int layer = 0; layer <= half; layer++) {
             int span = half - layer;
             int shift = (q <= 3 && layer == half) ? 1 : 0;
@@ -67,6 +86,7 @@ public class DoodleStructureBuilder {
             }
         }
 
+        // Door facing player
         BlockPos doorPos = center.offset(facing.getOpposite(), half);
         world.setBlockState(doorPos, ModBlocks.DOODLE_DOOR.getDefaultState()
                 .with(DoorBlock.FACING, facing)

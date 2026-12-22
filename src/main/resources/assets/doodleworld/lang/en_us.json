@@ -3,6 +3,7 @@
   "category.doodleworld": "DoodleWorld",
   "key.doodleworld.materialize": "Materialize Drawing",
   "key.doodleworld.clear_sketch": "Clear Active Sketch",
+  "key.doodleworld.toggle_mode": "Toggle Pencil Mode (Item/World)",
   "key.doodleworld.api_menu": "Gemini API Settings Menu",
   "item.doodleworld.basic_pencil": "Magic Pencil (Basic)",
   "item.doodleworld.graphite_pencil": "Graphite Pencil",

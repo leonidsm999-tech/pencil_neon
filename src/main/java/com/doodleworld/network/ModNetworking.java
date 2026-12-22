@@ -37,6 +37,7 @@ public class ModNetworking {
     public static void registerPayloads() {
         PayloadTypeRegistry.playC2S().register(SubmitSketchPayload.ID, SubmitSketchPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(UpdateApiConfigPayload.ID, UpdateApiConfigPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(ToggleModePayload.ID, ToggleModePayload.CODEC);
         PayloadTypeRegistry.playS2C().register(SketchFeedbackPayload.ID, SketchFeedbackPayload.CODEC);
     }
 
@@ -48,6 +49,26 @@ public class ModNetworking {
             GeminiSketchClient.analyzeSketchAsync(payload.pngBytes(), payload.worldMode()).thenAccept(result ->
                     server.execute(() -> handleSketchResult(player, payload, result))
             );
+        });
+
+        ServerPlayNetworking.registerGlobalReceiver(ToggleModePayload.ID, (payload, context) -> {
+            ServerPlayerEntity player = context.player();
+            context.server().execute(() -> {
+                ItemStack held = player.getMainHandStack();
+                if (!(held.getItem() instanceof MagicPencilItem)) {
+                    held = player.getOffHandStack();
+                }
+                if (held.getItem() instanceof MagicPencilItem) {
+                    boolean newMode = !MagicPencilItem.isWorldMode(held);
+                    held.set(ModComponents.WORLD_MODE, newMode);
+                    player.sendMessage(Text.literal(newMode
+                            ? "Режим карандаша: МИР / ПОСТРОЙКИ"
+                            : "Режим карандаша: ПРЕДМЕТЫ")
+                            .formatted(newMode ? Formatting.AQUA : Formatting.YELLOW), true);
+                    player.getServerWorld().playSound(null, player.getBlockPos(),
+                            SoundEvents.UI_BUTTON_CLICK.value(), SoundCategory.PLAYERS, 0.7f, newMode ? 1.3f : 0.9f);
+                }
+            });
         });
 
         ServerPlayNetworking.registerGlobalReceiver(UpdateApiConfigPayload.ID, (payload, context) -> {
@@ -110,7 +131,8 @@ public class ModNetworking {
 
     private static void spawnDrawnItemInWorld(ServerWorld sw, ServerPlayerEntity player, SubmitSketchPayload payload, SketchResult res) {
         String idStr = tierGateItemId(res.id(), payload.pencilTier());
-        Item item = Registries.ITEM.get(Identifier.of("minecraft", idStr));
+        Identifier parsedId = Identifier.tryParse("minecraft:" + idStr);
+        Item item = parsedId != null ? Registries.ITEM.get(parsedId) : Items.AIR;
         if (item == Items.AIR) item = Items.IRON_SWORD;
 
         ItemStack stack = new ItemStack(item);
@@ -121,13 +143,16 @@ public class ModNetworking {
         } catch (Exception ignored) {
         }
 
+        Text baseName = item.getName();
         if (res.quality() <= 3) {
-            stack.set(DataComponentTypes.CUSTOM_NAME, Text.literal("Кривая каракуля").formatted(Formatting.GRAY));
+            stack.set(DataComponentTypes.CUSTOM_NAME,
+                    Text.literal("Кривой ").append(baseName).formatted(Formatting.GRAY));
             if (stack.isDamageable()) {
-                stack.set(DataComponentTypes.MAX_DAMAGE, 8);
+                stack.set(DataComponentTypes.MAX_DAMAGE, 12);
             }
         } else if (res.quality() >= 8) {
-            stack.set(DataComponentTypes.CUSTOM_NAME, Text.literal("Шедевр!").formatted(Formatting.GOLD, Formatting.BOLD));
+            stack.set(DataComponentTypes.CUSTOM_NAME,
+                    Text.literal("Шедевр: ").append(baseName).formatted(Formatting.GOLD, Formatting.BOLD));
             var enchReg = sw.getRegistryManager().get(RegistryKeys.ENCHANTMENT);
             enchReg.getEntry(Enchantments.UNBREAKING).ifPresent(e -> stack.addEnchantment(e, 2));
             if (idStr.contains("sword") || idStr.contains("axe")) {
@@ -137,7 +162,6 @@ public class ModNetworking {
             }
         }
 
-        // Pop the drawn item right off the ground/air where the player drew it!
         ItemEntity dropped = new ItemEntity(sw, payload.spawnX(), payload.spawnY() + 0.35, payload.spawnZ(), stack);
         dropped.setVelocity(0.0, 0.28, 0.0);
         dropped.setPickupDelay(10);

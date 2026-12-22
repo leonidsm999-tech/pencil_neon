@@ -18,6 +18,7 @@ import java.net.http.HttpResponse;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,8 +28,16 @@ public class GeminiSketchClient {
     private static HttpClient httpClient;
     private static final Map<String, SketchResult> CACHE = new ConcurrentHashMap<>();
 
-    private static final String ULTRA_SHORT_PROMPT =
-            "Sketch->JSON only. t=i(item)|s(struct)|e(entity), id=mc_id, q=0-10, c=max 5 words RU, d=house|wall|bridge|tower, w=3-9, h=3-7";
+    private static final String ITEM_PROMPT =
+            "Identify this hand-drawn sketch as a Minecraft item. Return JSON only: " +
+            "{"t":"i","id":"exact_minecraft_item_id","q":1..10,"c":"short Russian reaction <=5 words"}. " +
+            "Examples of id: iron_sword, iron_pickaxe, iron_axe, iron_shovel, bow, shield, apple, bread, torch, bucket, diamond, red_bed, oak_boat. " +
+            "If completely unrecognizable scribble, set q=0.";
+
+    private static final String WORLD_PROMPT =
+            "Identify this hand-drawn sketch as a Minecraft structure. Return JSON only: " +
+            "{"t":"s","d":"house|wall|bridge|tower|extrude","w":5..9,"h":4..7,"q":1..10,"c":"short Russian reaction <=5 words"}. " +
+            "Use d=house for any house/building with roof/door/windows, wall for wall/fence, bridge for bridge/road, tower for tall tower, extrude for other shapes.";
 
     public record TestResult(boolean success, long latencyMs, String message) {}
 
@@ -65,7 +74,7 @@ public class GeminiSketchClient {
                 root.add("contents", contents);
 
                 JsonObject genConfig = new JsonObject();
-                genConfig.addProperty("maxOutputTokens", 5);
+                genConfig.addProperty("maxOutputTokens", 16);
                 root.add("generationConfig", genConfig);
 
                 String url = "https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel + ":generateContent?key=" + apiKey.trim();
@@ -103,22 +112,22 @@ public class GeminiSketchClient {
         init();
         return CompletableFuture.supplyAsync(() -> {
             try {
-                byte[] compactPng = downscaleTo64Grayscale(rawPng);
-                String hashKey = (worldMode ? "W:" : "I:") + perceptualHash16(compactPng);
+                byte[] cleanPng = normalize128Grayscale(rawPng);
+                String hashKey = (worldMode ? "W:" : "I:") + perceptualHash16(cleanPng);
                 if (CACHE.containsKey(hashKey)) {
                     return CACHE.get(hashKey);
                 }
 
                 String apiKey = DoodleConfig.get().geminiApiKey;
                 if (apiKey == null || apiKey.isBlank()) {
-                    SketchResult fallback = offlineHeuristic(compactPng, worldMode);
+                    SketchResult fallback = offlineHeuristic(cleanPng, worldMode);
                     CACHE.put(hashKey, fallback);
                     return fallback;
                 }
 
-                String b64 = Base64.getEncoder().encodeToString(compactPng);
-                String modeHint = worldMode ? " Mode:structure." : " Mode:item.";
-                JsonObject body = buildGeminiPayload(b64, ULTRA_SHORT_PROMPT + modeHint);
+                String b64 = Base64.getEncoder().encodeToString(cleanPng);
+                String prompt = worldMode ? WORLD_PROMPT : ITEM_PROMPT;
+                JsonObject body = buildGeminiPayload(b64, prompt);
 
                 String model = DoodleConfig.get().model;
                 if (model == null || model.isBlank()) model = DEFAULT_MODEL;
@@ -126,7 +135,7 @@ public class GeminiSketchClient {
 
                 HttpRequest req = HttpRequest.newBuilder()
                         .uri(URI.create(url))
-                        .timeout(Duration.ofSeconds(15))
+                        .timeout(Duration.ofSeconds(18))
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                         .build();
@@ -137,12 +146,16 @@ public class GeminiSketchClient {
                     CACHE.put(hashKey, parsed);
                     return parsed;
                 } else {
-                    DoodleWorldMod.LOGGER.warn("Gemini API status {}: {}", resp.statusCode(), resp.body());
-                    return offlineHeuristic(compactPng, worldMode);
+                    DoodleWorldMod.LOGGER.warn("Gemini API HTTP {}: {}", resp.statusCode(), resp.body());
+                    SketchResult fb = offlineHeuristic(cleanPng, worldMode);
+                    return new SketchResult(fb.type(), fb.id(), fb.quality(),
+                            "API " + resp.statusCode() + " -> " + fb.comment(),
+                            fb.structType(), fb.width(), fb.height());
                 }
             } catch (Exception e) {
                 DoodleWorldMod.LOGGER.error("Gemini sketch analysis error", e);
-                return new SketchResult(worldMode ? "s" : "i", "stick", 3, "Карандаш чихнул...", "extrude", 5, 4);
+                return new SketchResult(worldMode ? "s" : "i", "iron_sword", 4,
+                        "Ошибка API: " + e.getClass().getSimpleName(), worldMode ? "house" : "extrude", 5, 4);
             }
         });
     }
@@ -168,9 +181,8 @@ public class GeminiSketchClient {
         contents.add(content);
         root.add("contents", contents);
 
-        // No deprecated temperature/top_p so Gemini 3.5+ and Gemini 4 models accept requests cleanly
         JsonObject genConfig = new JsonObject();
-        genConfig.addProperty("maxOutputTokens", 80);
+        genConfig.addProperty("maxOutputTokens", 300);
         genConfig.addProperty("responseMimeType", "application/json");
         root.add("generationConfig", genConfig);
 
@@ -179,26 +191,104 @@ public class GeminiSketchClient {
 
     private static SketchResult parseGeminiResponse(String jsonBody, boolean worldMode) {
         JsonObject root = JsonParser.parseString(jsonBody).getAsJsonObject();
-        String text = root.getAsJsonArray("candidates")
-                .get(0).getAsJsonObject()
+        JsonArray candidates = root.getAsJsonArray("candidates");
+        if (candidates == null || candidates.isEmpty()) {
+            throw new IllegalStateException("No candidates in Gemini response");
+        }
+        JsonArray parts = candidates.get(0).getAsJsonObject()
                 .getAsJsonObject("content")
-                .getAsJsonArray("parts")
-                .get(0).getAsJsonObject()
-                .get("text").getAsString().trim();
+                .getAsJsonArray("parts");
 
-        if (text.startsWith("```")) {
-            text = text.replaceAll("^```[a-zA-Z]*\n?", "").replaceAll("```$", "").trim();
+        // Find the last non-thought text part (handles models that emit thought parts)
+        String text = "";
+        for (int i = parts.size() - 1; i >= 0; i--) {
+            JsonObject p = parts.get(i).getAsJsonObject();
+            if (p.has("text") && (!p.has("thought") || !p.get("thought").getAsBoolean())) {
+                text = p.get("text").getAsString().trim();
+                break;
+            }
+        }
+        if (text.isEmpty() && !parts.isEmpty() && parts.get(0).getAsJsonObject().has("text")) {
+            text = parts.get(0).getAsJsonObject().get("text").getAsString().trim();
+        }
+
+        // Extract JSON object cleanly even if wrapped in markdown fences
+        int start = text.indexOf('{');
+        int end = text.lastIndexOf('}');
+        if (start >= 0 && end > start) {
+            text = text.substring(start, end + 1);
         }
 
         JsonObject obj = JsonParser.parseString(text).getAsJsonObject();
-        String t = obj.has("t") ? obj.get("t").getAsString() : (worldMode ? "s" : "i");
-        String id = obj.has("id") ? obj.get("id").getAsString().replace("minecraft:", "") : "iron_sword";
-        int q = obj.has("q") ? Math.max(0, Math.min(10, obj.get("q").getAsInt())) : 5;
-        String c = obj.has("c") ? obj.get("c").getAsString() : "Интересная каракуля!";
-        String d = obj.has("d") ? obj.get("d").getAsString() : "extrude";
-        int w = obj.has("w") ? Math.max(3, Math.min(9, obj.get("w").getAsInt())) : 5;
-        int h = obj.has("h") ? Math.max(3, Math.min(7, obj.get("h").getAsInt())) : 4;
-        return new SketchResult(t, id, q, c, d, w, h);
+        String t = worldMode ? "s" : (obj.has("t") ? obj.get("t").getAsString().toLowerCase(Locale.ROOT) : "i");
+        String rawId = obj.has("id") ? obj.get("id").getAsString() : "";
+        String rawD = obj.has("d") ? obj.get("d").getAsString() : "";
+        int q = obj.has("q") ? Math.max(0, Math.min(10, obj.get("q").getAsInt())) : 6;
+        String c = obj.has("c") ? obj.get("c").getAsString() : "Готово!";
+        int w = obj.has("w") ? Math.max(5, Math.min(9, obj.get("w").getAsInt())) : 5;
+        int h = obj.has("h") ? Math.max(4, Math.min(7, obj.get("h").getAsInt())) : 4;
+
+        String structType = normalizeStructureType(rawD, rawId);
+        String itemId = normalizeItemId(rawId);
+
+        return new SketchResult(t, itemId, q, c, structType, w, h);
+    }
+
+    private static String normalizeStructureType(String d, String id) {
+        String s = (d + " " + id).toLowerCase(Locale.ROOT);
+        if (s.contains("house") || s.contains("home") || s.contains("cabin") || s.contains("building") || s.contains("дом")) return "house";
+        if (s.contains("wall") || s.contains("fence") || s.contains("стен") || s.contains("забор")) return "wall";
+        if (s.contains("bridge") || s.contains("road") || s.contains("мост")) return "bridge";
+        if (s.contains("tower") || s.contains("castle") || s.contains("башн")) return "tower";
+        return "extrude";
+    }
+
+    private static String normalizeItemId(String raw) {
+        if (raw == null || raw.isBlank()) return "iron_sword";
+        String s = raw.toLowerCase(Locale.ROOT).trim()
+                .replace("minecraft:", "")
+                .replace(" ", "_");
+        return switch (s) {
+            case "sword", "меч", "blade" -> "iron_sword";
+            case "pickaxe", "pick", "кирка" -> "iron_pickaxe";
+            case "axe", "топор" -> "iron_axe";
+            case "shovel", "spade", "лопата" -> "iron_shovel";
+            case "hoe", "мотыга" -> "iron_hoe";
+            case "helmet", "шлем" -> "iron_helmet";
+            case "chestplate", "armor", "броня" -> "iron_chestplate";
+            case "leggings", "штаны" -> "iron_leggings";
+            case "boots", "ботинки" -> "iron_boots";
+            case "bed", "кровать" -> "red_bed";
+            case "boat", "лодка" -> "oak_boat";
+            case "door", "дверь" -> "oak_door";
+            case "food", "meat", "еда" -> "cooked_beef";
+            case "wood", "log", "дерево" -> "oak_log";
+            case "planks", "доски" -> "oak_planks";
+            case "water", "вода" -> "water_bucket";
+            case "lava", "лава" -> "lava_bucket";
+            default -> s;
+        };
+    }
+
+    public static byte[] normalize128Grayscale(byte[] rawPng) throws Exception {
+        BufferedImage src = ImageIO.read(new ByteArrayInputStream(rawPng));
+        BufferedImage dst = new BufferedImage(128, 128, BufferedImage.TYPE_BYTE_GRAY);
+        Graphics2D g = dst.createGraphics();
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, 128, 128);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(src, 0, 0, 128, 128, null);
+        g.dispose();
+
+        for (int y = 0; y < 128; y++) {
+            for (int x = 0; x < 128; x++) {
+                int lum = dst.getRGB(x, y) & 0xFF;
+                dst.setRGB(x, y, lum < 170 ? 0xFF000000 : 0xFFFFFFFF);
+            }
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(dst, "png", out);
+        return out.toByteArray();
     }
 
     public static byte[] downscaleTo64Grayscale(byte[] rawPng) throws Exception {
@@ -214,7 +304,7 @@ public class GeminiSketchClient {
         for (int y = 0; y < 64; y++) {
             for (int x = 0; x < 64; x++) {
                 int lum = dst.getRGB(x, y) & 0xFF;
-                dst.setRGB(x, y, lum < 160 ? 0xFF000000 : 0xFFFFFFFF);
+                dst.setRGB(x, y, lum < 170 ? 0xFF000000 : 0xFFFFFFFF);
             }
         }
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -222,8 +312,8 @@ public class GeminiSketchClient {
         return out.toByteArray();
     }
 
-    private static String perceptualHash16(byte[] png64) throws Exception {
-        BufferedImage src = ImageIO.read(new ByteArrayInputStream(png64));
+    private static String perceptualHash16(byte[] png) throws Exception {
+        BufferedImage src = ImageIO.read(new ByteArrayInputStream(png));
         BufferedImage small = new BufferedImage(16, 16, BufferedImage.TYPE_BYTE_GRAY);
         Graphics2D g = small.createGraphics();
         g.drawImage(src, 0, 0, 16, 16, null);
@@ -239,11 +329,11 @@ public class GeminiSketchClient {
         return Base64.getEncoder().encodeToString(md.digest(bits));
     }
 
-    private static SketchResult offlineHeuristic(byte[] png64, boolean worldMode) throws Exception {
-        BufferedImage img = ImageIO.read(new ByteArrayInputStream(png64));
-        int minX = 64, maxX = 0, minY = 64, maxY = 0, dark = 0;
-        for (int y = 0; y < 64; y++) {
-            for (int x = 0; x < 64; x++) {
+    private static SketchResult offlineHeuristic(byte[] png128, boolean worldMode) throws Exception {
+        BufferedImage img = ImageIO.read(new ByteArrayInputStream(png128));
+        int minX = 128, maxX = 0, minY = 128, maxY = 0, dark = 0;
+        for (int y = 0; y < 128; y++) {
+            for (int x = 0; x < 128; x++) {
                 if ((img.getRGB(x, y) & 0xFF) < 128) {
                     dark++;
                     if (x < minX) minX = x;
@@ -253,24 +343,22 @@ public class GeminiSketchClient {
                 }
             }
         }
-        if (dark < 20) {
+        if (dark < 40) {
             return new SketchResult("i", "stick", 0, "Пустой лист! Каракуля злится!", "extrude", 5, 4);
         }
         int bw = Math.max(1, maxX - minX);
         int bh = Math.max(1, maxY - minY);
         float ratio = (float) bw / bh;
-        int quality = Math.min(9, Math.max(3, dark / 45));
+        int quality = Math.min(8, Math.max(5, dark / 250));
 
         if (worldMode) {
-            if (ratio > 1.8f) return new SketchResult("s", "bridge", quality, "Оффлайн: похоже на мост!", "bridge", 7, 3);
-            if (ratio < 0.6f) return new SketchResult("s", "tower", quality, "Оффлайн: высокая башня!", "tower", 4, 7);
-            if (dark > 220) return new SketchResult("s", "house", quality, "Оффлайн: уютный бумажный дом!", "house", 5, 4);
-            return new SketchResult("s", "extrude", quality, "Оффлайн: выдавил твой рисунок!", "extrude", 5, 4);
+            if (ratio > 1.85f) return new SketchResult("s", "bridge", quality, "Оффлайн: мост!", "bridge", 7, 3);
+            if (ratio < 0.55f) return new SketchResult("s", "tower", quality, "Оффлайн: башня!", "tower", 5, 7);
+            return new SketchResult("s", "house", quality, "Оффлайн: бумажный дом!", "house", 5, 4);
         } else {
-            if (ratio < 0.55f) return new SketchResult("i", "iron_sword", quality, "Оффлайн: похоже на меч!", "extrude", 5, 4);
-            if (ratio > 1.5f) return new SketchResult("i", "bread", quality, "Оффлайн: выглядит съедобно!", "extrude", 5, 4);
-            if (dark > 260) return new SketchResult("i", "shield", quality, "Оффлайн: крепкий щит!", "extrude", 5, 4);
-            return new SketchResult("i", "iron_pickaxe", quality, "Оффлайн: копать пойдёт!", "extrude", 5, 4);
+            if (ratio < 0.6f) return new SketchResult("i", "iron_sword", quality, "Оффлайн: меч!", "extrude", 5, 4);
+            if (ratio > 1.5f) return new SketchResult("i", "bread", quality, "Оффлайн: хлеб!", "extrude", 5, 4);
+            return new SketchResult("i", "iron_pickaxe", quality, "Оффлайн: кирка!", "extrude", 5, 4);
         }
     }
 }

@@ -5,15 +5,12 @@ import com.doodleworld.network.SubmitSketchPayload;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.item.ItemStack;
 import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
@@ -26,13 +23,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class InWorldDrawingManager {
-    private static final float PLANE_HALF_SIZE = 1.35f;
+    private static final float PLANE_HALF_SIZE = 3.5f; // Large invisible 7x7 block drawing space
+    private static final float STROKE_HALF_WIDTH = 0.014f; // Thin, crisp pencil line
 
     private static boolean active = false;
     private static boolean worldMode = false;
     private static int pencilTier = 1;
 
-    // Anchored 3D drawing plane basis
     private static Vec3d planeOrigin = Vec3d.ZERO;
     private static Vec3d planeNormal = new Vec3d(0, 1, 0);
     private static Vec3d planeRight = new Vec3d(1, 0, 0);
@@ -40,10 +37,6 @@ public class InWorldDrawingManager {
 
     private static final List<List<float[]>> strokes = new ArrayList<>();
     private static List<float[]> currentStroke = null;
-
-    public static boolean isActive() {
-        return active;
-    }
 
     public static void clear() {
         active = false;
@@ -60,7 +53,7 @@ public class InWorldDrawingManager {
         return ItemStack.EMPTY;
     }
 
-    public static void onClientTick(MinecraftClient client) {
+    private static void sampleStroke(MinecraftClient client, float tickDelta) {
         if (client.player == null || client.world == null || client.currentScreen != null) {
             currentStroke = null;
             return;
@@ -73,7 +66,7 @@ public class InWorldDrawingManager {
         }
 
         MagicPencilItem pencil = (MagicPencilItem) pencilStack.getItem();
-        boolean holdingRmb = client.options.useKey.isPressed() && !client.player.isSneaking();
+        boolean holdingRmb = client.options.useKey.isPressed();
 
         if (holdingRmb) {
             if (MagicPencilItem.getInk(pencilStack) <= 0 && !client.player.getAbilities().creativeMode) {
@@ -82,10 +75,10 @@ public class InWorldDrawingManager {
             }
 
             if (!active) {
-                anchorPlane(client, MagicPencilItem.isWorldMode(pencilStack), pencil.getTier());
+                anchorPlane(client, MagicPencilItem.isWorldMode(pencilStack), pencil.getTier(), tickDelta);
             }
 
-            float[] uv = raycastPlaneUV(client);
+            float[] uv = raycastPlaneUV(client, tickDelta);
             if (uv != null) {
                 if (currentStroke == null) {
                     currentStroke = new ArrayList<>();
@@ -93,12 +86,12 @@ public class InWorldDrawingManager {
                 }
                 if (currentStroke.isEmpty()) {
                     currentStroke.add(uv);
-                    client.player.playSound(SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 0.25f, 1.8f);
+                    client.player.playSound(SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 0.2f, 1.85f);
                 } else {
                     float[] last = currentStroke.get(currentStroke.size() - 1);
                     float dx = uv[0] - last[0];
                     float dy = uv[1] - last[1];
-                    if (dx * dx + dy * dy > 0.0005f) {
+                    if (dx * dx + dy * dy > 0.00006f) {
                         currentStroke.add(uv);
                     }
                 }
@@ -108,36 +101,32 @@ public class InWorldDrawingManager {
         }
     }
 
-    private static void anchorPlane(MinecraftClient client, boolean isWorldMode, int tier) {
+    private static void anchorPlane(MinecraftClient client, boolean isWorldMode, int tier, float tickDelta) {
         active = true;
         worldMode = isWorldMode;
         pencilTier = tier;
         strokes.clear();
         currentStroke = null;
 
-        Vec3d eye = client.player.getCameraPosVec(1.0f);
-        Vec3d look = client.player.getRotationVec(1.0f).normalize();
+        Vec3d eye = client.player.getCameraPosVec(tickDelta);
+        Vec3d look = client.player.getRotationVec(tickDelta).normalize();
 
-        // Item mode prefers drawing flat on the ground/surface; World mode draws upright in the air
         if (!isWorldMode && client.crosshairTarget instanceof BlockHitResult bhr && bhr.getType() == HitResult.Type.BLOCK) {
             Vec3d normal = Vec3d.of(bhr.getSide().getVector()).normalize();
             planeNormal = normal;
-            planeOrigin = bhr.getPos().add(normal.multiply(0.03));
+            planeOrigin = bhr.getPos().add(normal.multiply(0.025));
 
             if (Math.abs(normal.y) > 0.9) {
-                // Ground or ceiling: align UP with player's horizontal facing
                 Vec3d flatLook = new Vec3d(look.x, 0, look.z);
                 if (flatLook.lengthSquared() < 0.001) flatLook = new Vec3d(0, 0, 1);
                 planeUp = flatLook.normalize();
                 planeRight = planeUp.crossProduct(planeNormal).normalize();
             } else {
-                // Wall
                 planeUp = new Vec3d(0, 1, 0);
                 planeRight = planeUp.crossProduct(planeNormal).normalize();
             }
         } else {
-            // In the air in front of the player
-            double dist = isWorldMode ? 4.0 : 2.8;
+            double dist = isWorldMode ? 4.2 : 2.8;
             planeOrigin = eye.add(look.multiply(dist));
             planeNormal = look.multiply(-1).normalize();
             Vec3d worldUp = Math.abs(planeNormal.y) > 0.95 ? new Vec3d(1, 0, 0) : new Vec3d(0, 1, 0);
@@ -146,15 +135,15 @@ public class InWorldDrawingManager {
         }
     }
 
-    private static float[] raycastPlaneUV(MinecraftClient client) {
-        Vec3d eye = client.player.getCameraPosVec(1.0f);
-        Vec3d dir = client.player.getRotationVec(1.0f).normalize();
+    private static float[] raycastPlaneUV(MinecraftClient client, float tickDelta) {
+        Vec3d eye = client.player.getCameraPosVec(tickDelta);
+        Vec3d dir = client.player.getRotationVec(tickDelta).normalize();
 
         double denom = dir.dotProduct(planeNormal);
         if (Math.abs(denom) < 1e-4) return null;
 
         double t = planeOrigin.subtract(eye).dotProduct(planeNormal) / denom;
-        if (t < 0.2 || t > 14.0) return null;
+        if (t < 0.2 || t > 18.0) return null;
 
         Vec3d hit = eye.add(dir.multiply(t));
         Vec3d rel = hit.subtract(planeOrigin);
@@ -169,25 +158,50 @@ public class InWorldDrawingManager {
         if (!active || strokes.isEmpty()) return;
 
         try {
+            // Find tight bounding box of the player's actual strokes so any size drawing fills the 128x128 PNG cleanly
+            float minU = Float.MAX_VALUE, maxU = -Float.MAX_VALUE;
+            float minV = Float.MAX_VALUE, maxV = -Float.MAX_VALUE;
+            int totalPts = 0;
+            for (List<float[]> stroke : strokes) {
+                for (float[] pt : stroke) {
+                    if (pt[0] < minU) minU = pt[0];
+                    if (pt[0] > maxU) maxU = pt[0];
+                    if (pt[1] < minV) minV = pt[1];
+                    if (pt[1] > maxV) maxV = pt[1];
+                    totalPts++;
+                }
+            }
+            if (totalPts < 2) {
+                clear();
+                return;
+            }
+
+            float centerU = (minU + maxU) * 0.5f;
+            float centerV = (minV + maxV) * 0.5f;
+            float span = Math.max(0.08f, Math.max(maxU - minU, maxV - minV));
+            // Keep aspect ratio with 14% padding
+            float paddedSpan = span * 1.28f;
+
             int size = 128;
             BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_BYTE_GRAY);
             Graphics2D g = img.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setColor(new Color(235, 236, 232));
             g.fillRect(0, 0, size, size);
             g.setColor(new Color(10, 10, 10));
-            g.setStroke(new BasicStroke(5.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.setStroke(new BasicStroke(4.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 
             for (List<float[]> stroke : strokes) {
                 if (stroke.size() == 1) {
-                    int x = toPx(stroke.get(0)[0], size);
-                    int y = toPx(-stroke.get(0)[1], size);
-                    g.fillOval(x - 3, y - 3, 6, 6);
+                    int x = mapCoord(stroke.get(0)[0], centerU, paddedSpan, size, false);
+                    int y = mapCoord(stroke.get(0)[1], centerV, paddedSpan, size, true);
+                    g.fillOval(x - 2, y - 2, 4, 4);
                 } else {
                     for (int i = 1; i < stroke.size(); i++) {
-                        int x1 = toPx(stroke.get(i - 1)[0], size);
-                        int y1 = toPx(-stroke.get(i - 1)[1], size);
-                        int x2 = toPx(stroke.get(i)[0], size);
-                        int y2 = toPx(-stroke.get(i)[1], size);
+                        int x1 = mapCoord(stroke.get(i - 1)[0], centerU, paddedSpan, size, false);
+                        int y1 = mapCoord(stroke.get(i - 1)[1], centerV, paddedSpan, size, true);
+                        int x2 = mapCoord(stroke.get(i)[0], centerU, paddedSpan, size, false);
+                        int y2 = mapCoord(stroke.get(i)[1], centerV, paddedSpan, size, true);
                         g.drawLine(x1, y1, x2, y2);
                     }
                 }
@@ -197,9 +211,10 @@ public class InWorldDrawingManager {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             ImageIO.write(img, "png", out);
 
+            Vec3d spawnCenter = uvToWorld(centerU, centerV);
             ClientPlayNetworking.send(new SubmitSketchPayload(
                     out.toByteArray(), worldMode, pencilTier,
-                    planeOrigin.x, planeOrigin.y, planeOrigin.z
+                    spawnCenter.x, spawnCenter.y, spawnCenter.z
             ));
         } catch (Exception ignored) {
         }
@@ -207,13 +222,19 @@ public class InWorldDrawingManager {
         clear();
     }
 
-    private static int toPx(float norm, int size) {
-        int p = Math.round((norm * 0.5f + 0.5f) * (size - 1));
-        return Math.max(0, Math.min(size - 1, p));
+    private static int mapCoord(float val, float center, float span, int size, boolean invert) {
+        float norm = (val - center) / span; // -0.5 .. +0.5
+        if (invert) norm = -norm;
+        int p = Math.round((norm + 0.5f) * (size - 1));
+        return Math.max(2, Math.min(size - 3, p));
     }
 
     public static void onWorldRender(WorldRenderContext ctx) {
-        if (!active) return;
+        MinecraftClient client = MinecraftClient.getInstance();
+        float tickDelta = ctx.tickCounter().getTickDelta(false);
+        sampleStroke(client, tickDelta);
+
+        if (!active || strokes.isEmpty()) return;
 
         MatrixStack matrices = ctx.matrixStack();
         VertexConsumerProvider consumers = ctx.consumers();
@@ -226,49 +247,65 @@ public class InWorldDrawingManager {
         VertexConsumer vc = consumers.getBuffer(RenderLayer.getDebugQuads());
         MatrixStack.Entry entry = matrices.peek();
 
-        // Draw subtle dashed frame corners so player sees drawing bounds in air/ground
-        drawBorderRibbon(vc, entry, -1, -1, 1, -1, 0.015f, 10, 10, 10, 90);
-        drawBorderRibbon(vc, entry, 1, -1, 1, 1, 0.015f, 10, 10, 10, 90);
-        drawBorderRibbon(vc, entry, 1, 1, -1, 1, 0.015f, 10, 10, 10, 90);
-        drawBorderRibbon(vc, entry, -1, 1, -1, -1, 0.015f, 10, 10, 10, 90);
-
-        // Draw thick crude black marker strokes directly in 3D space (double-sided)
+        // Render each stroke as a smooth, continuous, thin connected ribbon (no disjointed chunks, no border box!)
         for (List<float[]> stroke : strokes) {
-            for (int i = 1; i < stroke.size(); i++) {
-                float[] a = stroke.get(i - 1);
-                float[] b = stroke.get(i);
-                drawBorderRibbon(vc, entry, a[0], a[1], b[0], b[1], 0.045f, 10, 10, 10, 255);
+            int n = stroke.size();
+            if (n < 2) continue;
+
+            Vec3d[] pts = new Vec3d[n];
+            for (int i = 0; i < n; i++) {
+                pts[i] = uvToWorld(stroke.get(i)[0], stroke.get(i)[1]);
+            }
+
+            Vec3d[] leftPts = new Vec3d[n];
+            Vec3d[] rightPts = new Vec3d[n];
+            for (int i = 0; i < n; i++) {
+                Vec3d tangent;
+                if (i == 0) {
+                    tangent = pts[1].subtract(pts[0]);
+                } else if (i == n - 1) {
+                    tangent = pts[n - 1].subtract(pts[n - 2]);
+                } else {
+                    Vec3d d1 = pts[i].subtract(pts[i - 1]);
+                    Vec3d d2 = pts[i + 1].subtract(pts[i]);
+                    if (d1.lengthSquared() > 1e-8) d1 = d1.normalize();
+                    if (d2.lengthSquared() > 1e-8) d2 = d2.normalize();
+                    tangent = d1.add(d2);
+                }
+                if (tangent.lengthSquared() < 1e-8) {
+                    tangent = planeRight;
+                } else {
+                    tangent = tangent.normalize();
+                }
+                Vec3d perp = tangent.crossProduct(planeNormal);
+                if (perp.lengthSquared() < 1e-8) perp = planeUp;
+                else perp = perp.normalize();
+
+                Vec3d offset = perp.multiply(STROKE_HALF_WIDTH);
+                leftPts[i] = pts[i].subtract(offset);
+                rightPts[i] = pts[i].add(offset);
+            }
+
+            for (int i = 0; i < n - 1; i++) {
+                Vec3d aL = leftPts[i];
+                Vec3d aR = rightPts[i];
+                Vec3d bR = rightPts[i + 1];
+                Vec3d bL = leftPts[i + 1];
+
+                // Front face
+                putVert(vc, entry, aL);
+                putVert(vc, entry, aR);
+                putVert(vc, entry, bR);
+                putVert(vc, entry, bL);
+                // Back face (double-sided)
+                putVert(vc, entry, bL);
+                putVert(vc, entry, bR);
+                putVert(vc, entry, aR);
+                putVert(vc, entry, aL);
             }
         }
 
         matrices.pop();
-    }
-
-    private static void drawBorderRibbon(VertexConsumer vc, MatrixStack.Entry entry,
-                                         float u1, float v1, float u2, float v2,
-                                         float halfWidth, int r, int g, int b, int a) {
-        Vec3d p1 = uvToWorld(u1, v1);
-        Vec3d p2 = uvToWorld(u2, v2);
-        Vec3d seg = p2.subtract(p1);
-        if (seg.lengthSquared() < 1e-6) return;
-
-        Vec3d perp = seg.crossProduct(planeNormal).normalize().multiply(halfWidth);
-
-        Vec3d q1 = p1.subtract(perp);
-        Vec3d q2 = p1.add(perp);
-        Vec3d q3 = p2.add(perp);
-        Vec3d q4 = p2.subtract(perp);
-
-        // Front face
-        putVert(vc, entry, q1, r, g, b, a);
-        putVert(vc, entry, q2, r, g, b, a);
-        putVert(vc, entry, q3, r, g, b, a);
-        putVert(vc, entry, q4, r, g, b, a);
-        // Back face (visible from both sides in the air)
-        putVert(vc, entry, q4, r, g, b, a);
-        putVert(vc, entry, q3, r, g, b, a);
-        putVert(vc, entry, q2, r, g, b, a);
-        putVert(vc, entry, q1, r, g, b, a);
     }
 
     private static Vec3d uvToWorld(float u, float v) {
@@ -277,26 +314,7 @@ public class InWorldDrawingManager {
                 .add(planeUp.multiply(v * PLANE_HALF_SIZE));
     }
 
-    private static void putVert(VertexConsumer vc, MatrixStack.Entry entry, Vec3d p, int r, int g, int b, int a) {
-        vc.vertex(entry, (float) p.x, (float) p.y, (float) p.z).color(r, g, b, a);
-    }
-
-    public static void onHudRender(DrawContext ctx, RenderTickCounter tickCounter) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.currentScreen != null) return;
-        if (!active && getHeldPencil(client).isEmpty()) return;
-
-        int sw = client.getWindow().getScaledWidth();
-        int sh = client.getWindow().getScaledHeight();
-
-        String text = active
-                ? "[ПКМ] Рисовать  |  [G] Материализовать!  |  [X] Стереть  |  [K] API"
-                : "Карандаш: зажми [ПКМ] чтобы рисовать прямо в мире  |  [Shift+ПКМ] Режим  |  [K] API";
-
-        int tw = client.textRenderer.getWidth(text);
-        int x = (sw - tw) / 2;
-        int y = sh - 54;
-        ctx.fill(x - 6, y - 3, x + tw + 6, y + 11, 0xAA0A0A0A);
-        ctx.drawTextWithShadow(client.textRenderer, Text.literal(text), x, y, active ? 0xFFFFEE55 : 0xFFEBECE8);
+    private static void putVert(VertexConsumer vc, MatrixStack.Entry entry, Vec3d p) {
+        vc.vertex(entry, (float) p.x, (float) p.y, (float) p.z).color(12, 12, 12, 255);
     }
 }

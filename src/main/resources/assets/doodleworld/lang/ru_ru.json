@@ -3,6 +3,7 @@
   "category.doodleworld": "Мир-каракуля (DoodleWorld)",
   "key.doodleworld.materialize": "Материализовать рисунок",
   "key.doodleworld.clear_sketch": "Стереть активный набросок",
+  "key.doodleworld.toggle_mode": "Переключить режим карандаша (Предмет/Мир)",
   "key.doodleworld.api_menu": "Меню настроек Gemini API",
   "item.doodleworld.basic_pencil": "Волшебный карандаш (Базовый)",
   "item.doodleworld.graphite_pencil": "Графитовый карандаш",
