@@ -1,0 +1,79 @@
+{
+  "textures": {
+    "pencil": "doodleworld:item/graphite_pencil_3d",
+    "particle": "doodleworld:item/graphite_pencil_3d"
+  },
+  "elements": [
+    {
+      "name": "body",
+      "from": [6.5, 2, 6.5],
+      "to": [9.5, 16, 9.5],
+      "faces": {
+        "north": { "uv": [0, 0, 4, 16], "texture": "#pencil" },
+        "east":  { "uv": [0, 0, 4, 16], "texture": "#pencil" },
+        "south": { "uv": [0, 0, 4, 16], "texture": "#pencil" },
+        "west":  { "uv": [0, 0, 4, 16], "texture": "#pencil" },
+        "up":    { "uv": [0, 0, 4, 4],  "texture": "#pencil" },
+        "down":  { "uv": [0, 12, 4, 16],"texture": "#pencil" }
+      }
+    },
+    {
+      "name": "ferrule",
+      "from": [6.3, 16, 6.3],
+      "to": [9.7, 17.5, 9.7],
+      "faces": {
+        "north": { "uv": [4, 0, 8, 4], "texture": "#pencil" },
+        "east":  { "uv": [4, 0, 8, 4], "texture": "#pencil" },
+        "south": { "uv": [4, 0, 8, 4], "texture": "#pencil" },
+        "west":  { "uv": [4, 0, 8, 4], "texture": "#pencil" },
+        "up":    { "uv": [4, 0, 8, 4], "texture": "#pencil" },
+        "down":  { "uv": [4, 0, 8, 4], "texture": "#pencil" }
+      }
+    },
+    {
+      "name": "eraser_cap",
+      "from": [6.5, 17.5, 6.5],
+      "to": [9.5, 19.5, 9.5],
+      "faces": {
+        "north": { "uv": [8, 0, 12, 4], "texture": "#pencil" },
+        "east":  { "uv": [8, 0, 12, 4], "texture": "#pencil" },
+        "south": { "uv": [8, 0, 12, 4], "texture": "#pencil" },
+        "west":  { "uv": [8, 0, 12, 4], "texture": "#pencil" },
+        "up":    { "uv": [8, 0, 12, 4], "texture": "#pencil" },
+        "down":  { "uv": [8, 0, 12, 4], "texture": "#pencil" }
+      }
+    },
+    {
+      "name": "wood_cone",
+      "from": [7.0, 0.5, 7.0],
+      "to": [9.0, 2.0, 9.0],
+      "faces": {
+        "north": { "uv": [12, 0, 16, 4], "texture": "#pencil" },
+        "east":  { "uv": [12, 0, 16, 4], "texture": "#pencil" },
+        "south": { "uv": [12, 0, 16, 4], "texture": "#pencil" },
+        "west":  { "uv": [12, 0, 16, 4], "texture": "#pencil" },
+        "down":  { "uv": [12, 0, 16, 4], "texture": "#pencil" }
+      }
+    },
+    {
+      "name": "lead_tip",
+      "from": [7.5, -1.0, 7.5],
+      "to": [8.5, 0.5, 8.5],
+      "faces": {
+        "north": { "uv": [12, 8, 16, 12], "texture": "#pencil" },
+        "east":  { "uv": [12, 8, 16, 12], "texture": "#pencil" },
+        "south": { "uv": [12, 8, 16, 12], "texture": "#pencil" },
+        "west":  { "uv": [12, 8, 16, 12], "texture": "#pencil" },
+        "down":  { "uv": [12, 8, 16, 12], "texture": "#pencil" }
+      }
+    }
+  ],
+  "display": {
+    "thirdperson_righthand": { "rotation": [125, 0, 0], "translation": [0, 1, 1], "scale": [0.8, 0.8, 0.8] },
+    "thirdperson_lefthand":  { "rotation": [125, 0, 0], "translation": [0, 1, 1], "scale": [0.8, 0.8, 0.8] },
+    "firstperson_righthand": { "rotation": [110, 15, -10], "translation": [2, 2, -1], "scale": [0.85, 0.85, 0.85] },
+    "firstperson_lefthand":  { "rotation": [110, 15, -10], "translation": [2, 2, -1], "scale": [0.85, 0.85, 0.85] },
+    "gui": { "rotation": [30, 45, -45], "translation": [0, -1, 0], "scale": [0.85, 0.85, 0.85] },
+    "ground": { "rotation": [0, 0, 45], "translation": [0, 3, 0], "scale": [0.6, 0.6, 0.6] }
+  }
+}

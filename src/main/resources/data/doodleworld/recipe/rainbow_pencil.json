@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["DLD", "BPR", "DLD"],
+  "key": {
+    "P": { "item": "doodleworld:graphite_pencil" },
+    "D": { "item": "minecraft:diamond" },
+    "L": { "item": "doodleworld:living_lead" },
+    "B": { "item": "minecraft:lapis_lazuli" },
+    "R": { "item": "minecraft:redstone" }
+  },
+  "result": { "id": "doodleworld:rainbow_pencil", "count": 1 }
+}

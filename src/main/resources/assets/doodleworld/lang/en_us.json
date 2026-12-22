@@ -1,0 +1,14 @@
+{
+  "itemGroup.doodleworld": "DoodleWorld",
+  "item.doodleworld.basic_pencil": "Magic Pencil (Basic)",
+  "item.doodleworld.graphite_pencil": "Graphite Pencil",
+  "item.doodleworld.rainbow_pencil": "Rainbow Diamond Pencil",
+  "item.doodleworld.eraser": "Rubber Eraser",
+  "item.doodleworld.living_lead": "Living Lead",
+  "item.doodleworld.dragon_sketch_scroll": "Drawn Dragon Sketch Scroll",
+  "block.doodleworld.doodle_block": "Doodle Block",
+  "block.doodleworld.doodle_roof": "Doodle Roof",
+  "block.doodleworld.doodle_door": "Doodle Door",
+  "entity.doodleworld.doodle_mob": "Doodle Mob",
+  "entity.doodleworld.doodle_dragon": "Drawn Dragon"
+}

@@ -1,0 +1,14 @@
+{
+  "itemGroup.doodleworld": "Мир-каракуля",
+  "item.doodleworld.basic_pencil": "Волшебный карандаш (Базовый)",
+  "item.doodleworld.graphite_pencil": "Графитовый карандаш",
+  "item.doodleworld.rainbow_pencil": "Алмазно-радужный карандаш",
+  "item.doodleworld.eraser": "Резиновый ластик",
+  "item.doodleworld.living_lead": "Оживший грифель",
+  "item.doodleworld.dragon_sketch_scroll": "Эскиз Нарисованного Дракона",
+  "block.doodleworld.doodle_block": "Нарисованный блок",
+  "block.doodleworld.doodle_roof": "Нарисованная крыша",
+  "block.doodleworld.doodle_door": "Нарисованная дверь",
+  "entity.doodleworld.doodle_mob": "Каракуля",
+  "entity.doodleworld.doodle_dragon": "Нарисованный Дракон"
+}

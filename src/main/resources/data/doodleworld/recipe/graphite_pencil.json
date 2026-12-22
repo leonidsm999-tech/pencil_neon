@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [" L ", "IPI", " L "],
+  "key": {
+    "P": { "item": "doodleworld:basic_pencil" },
+    "I": { "item": "minecraft:iron_ingot" },
+    "L": { "item": "doodleworld:living_lead" }
+  },
+  "result": { "id": "doodleworld:graphite_pencil", "count": 1 }
+}

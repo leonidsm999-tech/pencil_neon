@@ -1,0 +1,34 @@
+package com.doodleworld.registry;
+
+import com.doodleworld.DoodleWorldMod;
+import com.doodleworld.entity.DoodleDragonEntity;
+import com.doodleworld.entity.DoodleMobEntity;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.SpawnGroup;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.Registry;
+import net.minecraft.util.Identifier;
+
+public class ModEntities {
+    public static final EntityType<DoodleMobEntity> DOODLE_MOB = Registry.register(
+            Registries.ENTITY_TYPE,
+            Identifier.of(DoodleWorldMod.MOD_ID, "doodle_mob"),
+            EntityType.Builder.create(DoodleMobEntity::new, SpawnGroup.MONSTER)
+                    .dimensions(0.75f, 1.9f)
+                    .build()
+    );
+
+    public static final EntityType<DoodleDragonEntity> DOODLE_DRAGON = Registry.register(
+            Registries.ENTITY_TYPE,
+            Identifier.of(DoodleWorldMod.MOD_ID, "doodle_dragon"),
+            EntityType.Builder.create(DoodleDragonEntity::new, SpawnGroup.MONSTER)
+                    .dimensions(3.2f, 2.4f)
+                    .build()
+    );
+
+    public static void register() {
+        FabricDefaultAttributeRegistry.register(DOODLE_MOB, DoodleMobEntity.createDoodleAttributes());
+        FabricDefaultAttributeRegistry.register(DOODLE_DRAGON, DoodleDragonEntity.createDragonAttributes());
+    }
+}

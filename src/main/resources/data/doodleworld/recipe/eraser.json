@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["PPP", "PCP"],
+  "key": {
+    "P": { "item": "minecraft:paper" },
+    "C": { "item": "minecraft:clay_ball" }
+  },
+  "result": { "id": "doodleworld:eraser", "count": 1 }
+}
