@@ -13,10 +13,10 @@ import net.minecraft.client.render.model.json.ModelTransformationMode;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.item.*;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.RotationAxis;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -29,8 +29,9 @@ import java.util.concurrent.ConcurrentHashMap;
 public class DoodleItemRenderer {
     private static final Map<String, Identifier> TEXTURE_CACHE = new ConcurrentHashMap<>();
 
-    // Visual accent modes for dynamic drawn items
-    private record AccentStyle(String tag, int abgrColor, boolean topRegion) {}
+    // Accent modes: TOP_OVAL (buckets), LOWER_BODY (bottles/potions), TOP_FLAME (torches)
+    private enum FillRegion { TOP_OVAL, LOWER_BODY, TOP_FLAME }
+    private record AccentStyle(String tag, int abgrColor, FillRegion region) {}
 
     public static void renderDoodleItem(ItemStack stack, ModelTransformationMode mode, boolean leftHanded,
                                         MatrixStack matrices, VertexConsumerProvider consumers,
@@ -38,15 +39,68 @@ public class DoodleItemRenderer {
         CustomDoodleData data = stack.get(ModComponents.DOODLE_DATA);
         if (data == null || data.pixelsBase64().isEmpty()) return;
 
+        // 1) Durability wear stage (0..5)
+        int wearStage = 0;
+        if (stack.isDamageable() && stack.getMaxDamage() > 0) {
+            float dmgRatio = (float) stack.getDamage() / stack.getMaxDamage();
+            wearStage = Math.min(5, (int) (dmgRatio * 6.0f));
+        }
+
+        // 2) Food bite stage (0..3) while player is actively eating this item!
+        int biteStage = 0;
+        float bowStretch = 0.0f;
+        var player = MinecraftClient.getInstance().player;
+        if (player != null && player.isUsingItem() && player.getActiveItem() == stack) {
+            int used = stack.getMaxUseTime(player) - player.getItemUseTimeLeft();
+            if (stack.contains(DataComponentTypes.FOOD)) {
+                biteStage = Math.min(3, 1 + used / 8);
+            } else if (stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem) {
+                bowStretch = Math.min(1.0f, used / 20.0f);
+            }
+        }
+
         AccentStyle accent = detectAccent(stack);
-        Identifier texId = getOrCreateTexture(data.pixelsBase64(), data.quality() >= 8, accent);
+        Identifier texId = getOrCreateTexture(data.pixelsBase64(), accent, wearStage, biteStage);
         if (texId == null) return;
 
         matrices.push();
-        // Apply the underlying vanilla item's authentic display transformation:
-        // Swords, pickaxes, axes, shovels, hoes, bows automatically get handheld tool poses!
-        if (model != null) {
-            model.getTransformation().getTransformation(mode).apply(leftHanded, matrices);
+
+        boolean isTool = isHandheldTool(stack.getItem());
+        if (mode == ModelTransformationMode.GUI) {
+            matrices.scale(0.95f, 0.95f, 0.95f);
+        } else if (mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND || mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND) {
+            if (isTool) {
+                // Upright handheld tool grip in 1st person
+                float side = leftHanded ? -1.0f : 1.0f;
+                matrices.translate(0.05f * side, 0.12f, -0.05f);
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * -72.0f));
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * 18.0f));
+                matrices.scale(0.88f, 0.88f, 0.88f);
+            } else {
+                matrices.translate(0.0f, 0.08f, 0.0f);
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(leftHanded ? 20.0f : -20.0f));
+                matrices.scale(0.75f, 0.75f, 0.75f);
+            }
+        } else if (mode == ModelTransformationMode.THIRD_PERSON_RIGHT_HAND || mode == ModelTransformationMode.THIRD_PERSON_LEFT_HAND) {
+            if (isTool) {
+                // Natural sword/pickaxe grip in 3rd person: handle firmly in fist, blade pointing forward & up!
+                float side = leftHanded ? -1.0f : 1.0f;
+                matrices.translate(0.0f, 0.28f, 0.06f);
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 90.0f));
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * -38.0f));
+                matrices.scale(0.82f, 0.82f, 0.82f);
+            } else {
+                matrices.translate(0.0f, 0.14f, 0.06f);
+                matrices.scale(0.55f, 0.55f, 0.55f);
+            }
+        } else {
+            // Ground / ItemFrame / Fixed
+            matrices.scale(0.55f, 0.55f, 0.55f);
+        }
+
+        // Cartoon squash-and-stretch when pulling a drawn bow!
+        if (bowStretch > 0.01f) {
+            matrices.scale(1.0f - bowStretch * 0.18f, 1.0f + bowStretch * 0.16f, 1.0f);
         }
 
         VertexConsumer vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(texId));
@@ -61,40 +115,51 @@ public class DoodleItemRenderer {
         matrices.pop();
     }
 
+    private static boolean isHandheldTool(Item item) {
+        return item instanceof ToolItem || item instanceof SwordItem || item instanceof TridentItem
+                || item instanceof BowItem || item instanceof CrossbowItem || item instanceof FishingRodItem
+                || item == Items.STICK || item == Items.BLAZE_ROD;
+    }
+
     private static AccentStyle detectAccent(ItemStack stack) {
         Item item = stack.getItem();
-        // Water-filled containers -> sketchy blue fill (ABGR: 0xFFFF9E3B)
+        // Buckets: fill ONLY the top opening oval!
         if (item == Items.WATER_BUCKET || item == Items.AXOLOTL_BUCKET || item == Items.COD_BUCKET
                 || item == Items.SALMON_BUCKET || item == Items.TROPICAL_FISH_BUCKET
-                || item == Items.PUFFERFISH_BUCKET || item == Items.TADPOLE_BUCKET
-                || item == Items.POTION || item == Items.SPLASH_POTION || item == Items.LINGERING_POTION) {
-            return new AccentStyle("WATER", 0xFFFF9E3B, false);
+                || item == Items.PUFFERFISH_BUCKET || item == Items.TADPOLE_BUCKET) {
+            return new AccentStyle("W_TOP", 0xFFFF9E3B, FillRegion.TOP_OVAL);
         }
-        // Lava bucket -> sketchy orange-red fill (ABGR: 0xFF2255FF)
         if (item == Items.LAVA_BUCKET) {
-            return new AccentStyle("LAVA", 0xFF2255FF, false);
+            return new AccentStyle("L_TOP", 0xFF2255FF, FillRegion.TOP_OVAL);
         }
-        // Milk / Powder Snow bucket -> frosty bright white-blue fill (ABGR: 0xFFFFF4E6)
         if (item == Items.MILK_BUCKET || item == Items.POWDER_SNOW_BUCKET) {
-            return new AccentStyle("MILK", 0xFFFFF4E6, false);
+            return new AccentStyle("M_TOP", 0xFFFFF4E6, FillRegion.TOP_OVAL);
         }
-        // Honey bottle -> warm amber fill (ABGR: 0xFF28B8FF)
+        // Bottles & Potions: fill lower bulb
+        if (item == Items.POTION || item == Items.SPLASH_POTION || item == Items.LINGERING_POTION) {
+            return new AccentStyle("POT", 0xFFFF88CC, FillRegion.LOWER_BODY);
+        }
         if (item == Items.HONEY_BOTTLE) {
-            return new AccentStyle("HONEY", 0xFF28B8FF, false);
+            return new AccentStyle("HON", 0xFF28B8FF, FillRegion.LOWER_BODY);
         }
-        // Torches / Campfire -> top flame accent
+        // Torches: top flame
         if (item == Items.TORCH || item == Items.CAMPFIRE) {
-            return new AccentStyle("FLAME", 0xFF289EFF, true);
+            return new AccentStyle("FLM", 0xFF289EFF, FillRegion.TOP_FLAME);
         }
         if (item == Items.SOUL_TORCH || item == Items.SOUL_CAMPFIRE) {
-            return new AccentStyle("SOUL", 0xFFFFEA45, true);
+            return new AccentStyle("SOL", 0xFFFFEA45, FillRegion.TOP_FLAME);
         }
         return null;
     }
 
-    private static Identifier getOrCreateTexture(String b64, boolean goldBorder, AccentStyle accent) {
-        String accentTag = accent != null ? accent.tag() : "PLAIN";
-        String key = (goldBorder ? "G:" : "N:") + accentTag + ":" + b64.hashCode();
+    public static Identifier getPlainSketchTexture(String b64) {
+        if (b64 == null || b64.isEmpty()) return null;
+        return getOrCreateTexture(b64, null, 0, 0);
+    }
+
+    private static Identifier getOrCreateTexture(String b64, AccentStyle accent, int wearStage, int biteStage) {
+        String accentTag = accent != null ? accent.tag() : "P";
+        String key = accentTag + ":W" + wearStage + ":B" + biteStage + ":" + b64.hashCode();
         return TEXTURE_CACHE.computeIfAbsent(key, k -> {
             try {
                 byte[] bytes = Base64.getDecoder().decode(b64);
@@ -142,48 +207,79 @@ public class DoodleItemRenderer {
                     }
                 }
 
-                // Also detect open-top U-shaped cavity (e.g. hand-drawn bucket without lid)
-                boolean[][] inCavity = new boolean[h][w];
-                if (accent != null && !accent.topRegion()) {
-                    for (int y = 0; y < h; y++) {
-                        int leftWall = -1, rightWall = -1;
-                        for (int x = 0; x < w; x++) {
-                            if (isBlack[y][x]) {
-                                if (leftWall == -1) leftWall = x;
-                                rightWall = x;
-                            }
-                        }
-                        if (leftWall >= 0 && rightWall > leftWall + 1) {
-                            for (int x = leftWall + 1; x < rightWall; x++) {
-                                if (!isBlack[y][x] && hasBlackBelow(isBlack, x, y, h)) {
-                                    inCavity[y][x] = true;
+                // Detect connected interior regions (so for a bucket, ONLY the topmost enclosed oval fills with water!)
+                int[][] regionId = new int[h][w];
+                int bestTopRegion = -1;
+                int bestTopMinY = Integer.MAX_VALUE;
+                int nextRegion = 1;
+
+                for (int y = 0; y < h; y++) {
+                    for (int x = 0; x < w; x++) {
+                        if (!outside[y][x] && !isBlack[y][x] && regionId[y][x] == 0) {
+                            int id = nextRegion++;
+                            int rMinY = y;
+                            int count = 0;
+                            ArrayDeque<int[]> rq = new ArrayDeque<>();
+                            regionId[y][x] = id;
+                            rq.add(new int[]{x, y});
+                            while (!rq.isEmpty()) {
+                                int[] cur = rq.poll();
+                                count++;
+                                if (cur[1] < rMinY) rMinY = cur[1];
+                                for (int i = 0; i < 4; i++) {
+                                    int nx = cur[0] + dx[i], ny = cur[1] + dy[i];
+                                    if (nx >= 0 && ny >= 0 && nx < w && ny < h
+                                            && !outside[ny][nx] && !isBlack[ny][nx] && regionId[ny][nx] == 0) {
+                                        regionId[ny][nx] = id;
+                                        rq.add(new int[]{nx, ny});
+                                    }
                                 }
+                            }
+                            if (count >= 12 && rMinY < bestTopMinY) {
+                                bestTopMinY = rMinY;
+                                bestTopRegion = id;
                             }
                         }
                     }
                 }
 
                 int spanY = Math.max(1, maxY - minY);
-                int liquidStartY = minY + (int) (spanY * 0.30f); // Lower 70% fills with liquid
-                int flameEndY = minY + (int) (spanY * 0.38f);    // Upper 38% glows for torch
+                int topBandMaxY = minY + (int) (spanY * 0.34f);
+                int lowerStartY = minY + (int) (spanY * 0.35f);
+                int flameEndY = minY + (int) (spanY * 0.38f);
 
                 NativeImage nativeImg = new NativeImage(w, h, true);
                 for (int y = 0; y < h; y++) {
                     for (int x = 0; x < w; x++) {
+                        // Food bites: carve circular bite chunks from top-right while eating!
+                        if (biteStage > 0 && isBitten(x, y, w, h, biteStage)) {
+                            nativeImg.setColor(x, y, 0x00000000);
+                            continue;
+                        }
+                        // Durability wear: progressively rub out random-looking pixels as tool wears down
+                        if (wearStage > 0 && ((x * 73 + y * 37) % 12) < wearStage) {
+                            nativeImg.setColor(x, y, 0x00000000);
+                            continue;
+                        }
+
                         if (isBlack[y][x]) {
-                            nativeImg.setColor(x, y, 0xFF0A0A0A); // ABGR black marker
-                        } else if (!outside[y][x] || inCavity[y][x]) {
+                            nativeImg.setColor(x, y, 0xFF0A0A0A); // Crisp black marker (NO yellow border!)
+                        } else if (!outside[y][x]) {
                             int fill = 0xFFE8ECEB; // Matte paper-white (#EBECE8)
                             if (accent != null) {
-                                if (accent.topRegion() && y <= flameEndY) {
+                                if (accent.region() == FillRegion.TOP_OVAL) {
+                                    // Fill ONLY the top oval (if multiple regions exist, use the topmost region; otherwise top 34%)
+                                    if ((nextRegion > 2 && regionId[y][x] == bestTopRegion)
+                                            || (nextRegion <= 2 && y <= topBandMaxY)) {
+                                        fill = accent.abgrColor();
+                                    }
+                                } else if (accent.region() == FillRegion.LOWER_BODY && y >= lowerStartY) {
                                     fill = accent.abgrColor();
-                                } else if (!accent.topRegion() && y >= liquidStartY) {
+                                } else if (accent.region() == FillRegion.TOP_FLAME && y <= flameEndY) {
                                     fill = accent.abgrColor();
                                 }
                             }
                             nativeImg.setColor(x, y, fill);
-                        } else if (goldBorder && hasNeighborBlack(isBlack, x, y, w, h)) {
-                            nativeImg.setColor(x, y, 0xFF33D7FF); // Gold Masterpiece outline
                         } else {
                             nativeImg.setColor(x, y, 0x00000000);
                         }
@@ -199,20 +295,11 @@ public class DoodleItemRenderer {
         });
     }
 
-    private static boolean hasBlackBelow(boolean[][] b, int x, int startY, int h) {
-        for (int y = startY + 1; y < h; y++) {
-            if (b[y][x]) return true;
-        }
-        return false;
-    }
-
-    private static boolean hasNeighborBlack(boolean[][] b, int x, int y, int w, int h) {
-        for (int dy = -2; dy <= 2; dy++) {
-            for (int dx = -2; dx <= 2; dx++) {
-                int nx = x + dx, ny = y + dy;
-                if (nx >= 0 && ny >= 0 && nx < w && ny < h && b[ny][nx]) return true;
-            }
-        }
+    private static boolean isBitten(int x, int y, int w, int h, int stage) {
+        double r = w * 0.24;
+        if (stage >= 1 && Math.hypot(x - w * 0.78, y - h * 0.25) < r) return true;
+        if (stage >= 2 && Math.hypot(x - w * 0.65, y - h * 0.52) < r * 1.1) return true;
+        if (stage >= 3 && Math.hypot(x - w * 0.38, y - h * 0.35) < r * 1.2) return true;
         return false;
     }
 }

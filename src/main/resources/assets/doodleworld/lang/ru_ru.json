@@ -15,6 +15,9 @@
   "block.doodleworld.doodle_roof": "Нарисованная крыша",
   "block.doodleworld.doodle_door": "Нарисованная дверь",
   "block.doodleworld.doodle_glass": "Нарисованное стекло",
+  "block.doodleworld.doodle_fence": "Нарисованный забор",
+  "block.doodleworld.doodle_chest": "Нарисованный сундук",
   "entity.doodleworld.doodle_mob": "Каракуля",
-  "entity.doodleworld.doodle_dragon": "Нарисованный Дракон"
+  "entity.doodleworld.doodle_dragon": "Нарисованный Дракон",
+  "entity.doodleworld.doodle_friend": "Нарисованный друг"
 }

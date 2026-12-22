@@ -15,6 +15,9 @@
   "block.doodleworld.doodle_roof": "Doodle Roof",
   "block.doodleworld.doodle_door": "Doodle Door",
   "block.doodleworld.doodle_glass": "Doodle Glass",
+  "block.doodleworld.doodle_fence": "Doodle Fence",
+  "block.doodleworld.doodle_chest": "Doodle Chest",
   "entity.doodleworld.doodle_mob": "Doodle Mob",
-  "entity.doodleworld.doodle_dragon": "Drawn Dragon"
+  "entity.doodleworld.doodle_dragon": "Drawn Dragon",
+  "entity.doodleworld.doodle_friend": "Drawn Friend"
 }

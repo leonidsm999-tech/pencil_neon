@@ -25,10 +25,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class InWorldDrawingManager {
-    private static final float PLANE_HALF_SIZE = 3.5f;
-    private static final float STROKE_HALF_WIDTH = 0.014f;
+    private static final float PLANE_HALF_SIZE = 12.0f; // Huge 24x24 block invisible drawing space!
 
     private static boolean active = false;
+    private static boolean processing = false;
+    private static long processingStartMs = 0L;
     private static boolean worldMode = false;
     private static int pencilTier = 1;
     private static boolean waitForRmbRelease = false;
@@ -47,8 +48,15 @@ public class InWorldDrawingManager {
 
     public static void clear() {
         active = false;
+        processing = false;
         strokes.clear();
         currentStroke = null;
+    }
+
+    public static void onProcessingFinished() {
+        if (processing) {
+            clear();
+        }
     }
 
     public static void clear(MinecraftClient client) {
@@ -75,6 +83,13 @@ public class InWorldDrawingManager {
     }
 
     private static void sampleStroke(MinecraftClient client, float tickDelta) {
+        if (processing) {
+            // Safety timeout (20s) in case server never responds
+            if (System.currentTimeMillis() - processingStartMs > 20000L) {
+                clear();
+            }
+            return;
+        }
         if (client.player == null || client.world == null || client.currentScreen != null) {
             currentStroke = null;
             return;
@@ -119,7 +134,7 @@ public class InWorldDrawingManager {
                 float[] last = currentStroke.get(currentStroke.size() - 1);
                 float dx = uv[0] - last[0];
                 float dy = uv[1] - last[1];
-                if (dx * dx + dy * dy > 0.00006f) {
+                if (dx * dx + dy * dy > 0.000012f) {
                     currentStroke.add(uv);
                 }
             }
@@ -128,6 +143,7 @@ public class InWorldDrawingManager {
 
     private static void anchorPlane(MinecraftClient client, boolean isWorldMode, int tier, float tickDelta) {
         active = true;
+        processing = false;
         worldMode = isWorldMode;
         pencilTier = tier;
         strokes.clear();
@@ -151,7 +167,7 @@ public class InWorldDrawingManager {
                 planeRight = planeUp.crossProduct(planeNormal).normalize();
             }
         } else {
-            double dist = isWorldMode ? 4.2 : 2.8;
+            double dist = isWorldMode ? 4.5 : 2.8;
             planeOrigin = eye.add(look.multiply(dist));
             planeNormal = look.multiply(-1).normalize();
             Vec3d worldUp = Math.abs(planeNormal.y) > 0.95 ? new Vec3d(1, 0, 0) : new Vec3d(0, 1, 0);
@@ -168,7 +184,7 @@ public class InWorldDrawingManager {
         if (Math.abs(denom) < 1e-4) return null;
 
         double t = planeOrigin.subtract(eye).dotProduct(planeNormal) / denom;
-        if (t < 0.2 || t > 18.0) return null;
+        if (t < 0.2 || t > 42.0) return null;
 
         Vec3d hit = eye.add(dir.multiply(t));
         Vec3d rel = hit.subtract(planeOrigin);
@@ -180,7 +196,7 @@ public class InWorldDrawingManager {
     }
 
     public static void materialize(MinecraftClient client) {
-        if (!active || strokes.isEmpty()) return;
+        if (!active || processing || strokes.isEmpty()) return;
 
         try {
             float minU = Float.MAX_VALUE, maxU = -Float.MAX_VALUE;
@@ -202,7 +218,7 @@ public class InWorldDrawingManager {
 
             float centerU = (minU + maxU) * 0.5f;
             float centerV = (minV + maxV) * 0.5f;
-            float span = Math.max(0.08f, Math.max(maxU - minU, maxV - minV));
+            float span = Math.max(0.02f, Math.max(maxU - minU, maxV - minV));
             float paddedSpan = span * 1.28f;
 
             int size = 128;
@@ -235,14 +251,21 @@ public class InWorldDrawingManager {
             ImageIO.write(img, "png", out);
 
             Vec3d spawnCenter = uvToWorld(centerU, centerV);
+            // Keep sketch visible and pulsing while AI processes it!
+            processing = true;
+            processingStartMs = System.currentTimeMillis();
+            currentStroke = null;
+            if (client.player != null) {
+                client.player.sendMessage(Text.literal("Оживляем рисунок...").formatted(Formatting.GRAY), true);
+            }
+
             ClientPlayNetworking.send(new SubmitSketchPayload(
                     out.toByteArray(), worldMode, pencilTier,
                     spawnCenter.x, spawnCenter.y, spawnCenter.z
             ));
         } catch (Exception ignored) {
+            clear();
         }
-
-        clear();
     }
 
     private static int mapCoord(float val, float center, float span, int size, boolean invert) {
@@ -269,6 +292,15 @@ public class InWorldDrawingManager {
 
         VertexConsumer vc = consumers.getBuffer(RenderLayer.getDebugQuads());
         MatrixStack.Entry entry = matrices.peek();
+
+        double distToPlane = cam.distanceTo(planeOrigin);
+        float halfWidth = (float) Math.max(0.011, Math.min(0.032, distToPlane * 0.0035));
+
+        int shade = 12;
+        if (processing) {
+            double pulse = 0.5 + 0.5 * Math.sin((System.currentTimeMillis() - processingStartMs) * 0.012);
+            shade = (int) (12 + pulse * 120); // Subtle pulsing while AI thinks
+        }
 
         for (List<float[]> stroke : strokes) {
             int n = stroke.size();
@@ -303,7 +335,7 @@ public class InWorldDrawingManager {
                 if (perp.lengthSquared() < 1e-8) perp = planeUp;
                 else perp = perp.normalize();
 
-                Vec3d offset = perp.multiply(STROKE_HALF_WIDTH);
+                Vec3d offset = perp.multiply(halfWidth);
                 leftPts[i] = pts[i].subtract(offset);
                 rightPts[i] = pts[i].add(offset);
             }
@@ -314,15 +346,15 @@ public class InWorldDrawingManager {
                 Vec3d bR = rightPts[i + 1];
                 Vec3d bL = leftPts[i + 1];
 
-                putVert(vc, entry, aL);
-                putVert(vc, entry, aR);
-                putVert(vc, entry, bR);
-                putVert(vc, entry, bL);
+                putVert(vc, entry, aL, shade);
+                putVert(vc, entry, aR, shade);
+                putVert(vc, entry, bR, shade);
+                putVert(vc, entry, bL, shade);
 
-                putVert(vc, entry, bL);
-                putVert(vc, entry, bR);
-                putVert(vc, entry, aR);
-                putVert(vc, entry, aL);
+                putVert(vc, entry, bL, shade);
+                putVert(vc, entry, bR, shade);
+                putVert(vc, entry, aR, shade);
+                putVert(vc, entry, aL, shade);
             }
         }
 
@@ -335,7 +367,7 @@ public class InWorldDrawingManager {
                 .add(planeUp.multiply(v * PLANE_HALF_SIZE));
     }
 
-    private static void putVert(VertexConsumer vc, MatrixStack.Entry entry, Vec3d p) {
-        vc.vertex(entry, (float) p.x, (float) p.y, (float) p.z).color(12, 12, 12, 255);
+    private static void putVert(VertexConsumer vc, MatrixStack.Entry entry, Vec3d p, int s) {
+        vc.vertex(entry, (float) p.x, (float) p.y, (float) p.z).color(s, s, s, 255);
     }
 }

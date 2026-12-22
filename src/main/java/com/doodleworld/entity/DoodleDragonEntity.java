@@ -1,6 +1,5 @@
 package com.doodleworld.entity;
 
-import com.doodleworld.item.EraserItem;
 import com.doodleworld.registry.ModBlocks;
 import com.doodleworld.registry.ModEntities;
 import com.doodleworld.registry.ModItems;
@@ -39,6 +38,10 @@ public class DoodleDragonEntity extends HostileEntity {
         this.experiencePoints = 500;
     }
 
+    public float getErasedFraction() {
+        return Math.max(0.0f, Math.min(1.0f, 1.0f - (this.getHealth() / Math.max(1.0f, this.getMaxHealth()))));
+    }
+
     public static DefaultAttributeContainer.Builder createDragonAttributes() {
         return HostileEntity.createHostileAttributes()
                 .add(EntityAttributes.GENERIC_MAX_HEALTH, 220.0)
@@ -51,21 +54,24 @@ public class DoodleDragonEntity extends HostileEntity {
     public void tick() {
         super.tick();
         if (!getWorld().isClient) {
-            bossBar.setPercent(this.getHealth() / this.getMaxHealth());
+            float erased = getErasedFraction();
+            bossBar.setPercent(1.0f - erased);
             PlayerEntity target = getWorld().getClosestPlayer(this, 64.0);
 
             if (target != null) {
-                double angle = (this.age * 0.05) % (Math.PI * 2);
-                boolean swooping = (this.age % 160) > 115;
-                double radius = swooping ? 1.5 : 10.0;
-                double heightOffset = swooping ? 1.2 : 6.5;
+                // Once wings are 50% erased, dragon drops close to the ground!
+                boolean grounded = erased >= 0.5f;
+                double angle = (this.age * (grounded ? 0.03 : 0.05)) % (Math.PI * 2);
+                boolean swooping = !grounded && (this.age % 160) > 115;
+                double radius = grounded ? 3.0 : (swooping ? 1.5 : 9.0);
+                double heightOffset = grounded ? 0.8 : (swooping ? 1.2 : 5.5);
 
                 Vec3d desired = new Vec3d(
                         target.getX() + Math.cos(angle) * radius,
                         target.getY() + heightOffset,
                         target.getZ() + Math.sin(angle) * radius
                 );
-                Vec3d dir = desired.subtract(this.getPos()).normalize().multiply(0.38);
+                Vec3d dir = desired.subtract(this.getPos()).normalize().multiply(grounded ? 0.22 : 0.36);
                 this.setVelocity(this.getVelocity().lerp(dir, 0.15));
                 this.lookAtEntity(target, 30.0f, 30.0f);
 
@@ -75,8 +81,8 @@ public class DoodleDragonEntity extends HostileEntity {
                     this.playSound(SoundEvents.ENTITY_ENDER_DRAGON_FLAP, 1.0f, 1.4f);
                 }
 
-                if (--summonCooldown <= 0) {
-                    summonCooldown = 240;
+                if (!grounded && --summonCooldown <= 0) {
+                    summonCooldown = 260;
                     DoodleMobEntity minion = new DoodleMobEntity(ModEntities.DOODLE_MOB, getWorld());
                     minion.setVariant(random.nextInt(3));
                     minion.refreshPositionAndAngles(getX(), Math.max(target.getY(), getY() - 3), getZ(), 0, 0);
@@ -99,12 +105,17 @@ public class DoodleDragonEntity extends HostileEntity {
         }
     }
 
+    public void applyEraseTick(PlayerEntity player, float amount) {
+        if (this.getWorld() instanceof ServerWorld sw) {
+            sw.spawnParticles(ParticleTypes.CLOUD, getX(), getBodyY(0.5), getZ(), 12, 1.0, 0.8, 1.0, 0.05);
+        }
+        super.damage(this.getDamageSources().magic(), amount);
+    }
+
     @Override
     public boolean damage(DamageSource source, float amount) {
-        if (source.getAttacker() instanceof PlayerEntity player) {
-            if (!(player.getMainHandStack().getItem() instanceof EraserItem)) {
-                amount *= 0.25f;
-            }
+        if (source.getAttacker() instanceof PlayerEntity) {
+            amount *= 0.08f; // Erase with RMB instead of hitting!
         }
         return super.damage(source, amount);
     }

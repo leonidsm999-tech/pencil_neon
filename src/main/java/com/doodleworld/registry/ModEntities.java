@@ -2,6 +2,7 @@ package com.doodleworld.registry;
 
 import com.doodleworld.DoodleWorldMod;
 import com.doodleworld.entity.DoodleDragonEntity;
+import com.doodleworld.entity.DoodleFriendEntity;
 import com.doodleworld.entity.DoodleMobEntity;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.entity.EntityType;
@@ -27,8 +28,17 @@ public class ModEntities {
                     .build()
     );
 
+    public static final EntityType<DoodleFriendEntity> DOODLE_FRIEND = Registry.register(
+            Registries.ENTITY_TYPE,
+            Identifier.of(DoodleWorldMod.MOD_ID, "doodle_friend"),
+            EntityType.Builder.create(DoodleFriendEntity::new, SpawnGroup.CREATURE)
+                    .dimensions(0.75f, 1.85f)
+                    .build()
+    );
+
     public static void register() {
         FabricDefaultAttributeRegistry.register(DOODLE_MOB, DoodleMobEntity.createDoodleAttributes());
         FabricDefaultAttributeRegistry.register(DOODLE_DRAGON, DoodleDragonEntity.createDragonAttributes());
+        FabricDefaultAttributeRegistry.register(DOODLE_FRIEND, DoodleFriendEntity.createFriendAttributes());
     }
 }

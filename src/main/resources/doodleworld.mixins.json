@@ -5,7 +5,8 @@
   "mixins": [
     "RecipeManagerMixin",
     "ItemUsageMixin",
-    "BucketItemMixin"
+    "BucketItemMixin",
+    "ItemEntityMixin"
   ],
   "client": [
     "ItemRendererMixin"

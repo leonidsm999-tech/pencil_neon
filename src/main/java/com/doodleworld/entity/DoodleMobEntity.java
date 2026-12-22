@@ -1,6 +1,5 @@
 package com.doodleworld.entity;
 
-import com.doodleworld.item.EraserItem;
 import com.doodleworld.registry.ModBlocks;
 import com.doodleworld.registry.ModEntities;
 import com.doodleworld.registry.ModItems;
@@ -33,7 +32,7 @@ public class DoodleMobEntity extends HostileEntity {
     @Override
     protected void initDataTracker(DataTracker.Builder builder) {
         super.initDataTracker(builder);
-        builder.add(VARIANT, 0); // 0=Double, 1=Creeper, 2=Zombie
+        builder.add(VARIANT, 0);
     }
 
     public int getVariant() {
@@ -42,6 +41,10 @@ public class DoodleMobEntity extends HostileEntity {
 
     public void setVariant(int v) {
         this.dataTracker.set(VARIANT, v % 3);
+    }
+
+    public float getErasedFraction() {
+        return Math.max(0.0f, Math.min(1.0f, 1.0f - (this.getHealth() / Math.max(1.0f, this.getMaxHealth()))));
     }
 
     public static DefaultAttributeContainer.Builder createDoodleAttributes() {
@@ -65,6 +68,13 @@ public class DoodleMobEntity extends HostileEntity {
     public void tick() {
         super.tick();
         if (!this.getWorld().isClient) {
+            // Half-erased debuff: erased legs make the mob crawl slowly!
+            float erased = getErasedFraction();
+            if (erased > 0.35f) {
+                var v = this.getVelocity();
+                this.setVelocity(v.x * 0.55, v.y, v.z * 0.55);
+            }
+
             if (this.isTouchingWaterOrRain() && this.age % 10 == 0) {
                 this.damage(this.getDamageSources().drown(), 3.0f);
                 if (this.getWorld() instanceof ServerWorld sw) {
@@ -75,7 +85,7 @@ public class DoodleMobEntity extends HostileEntity {
                 eraseCooldown = 50;
                 eraseNearbyDoodleBlock();
             }
-            if (getVariant() == 0 && getTarget() != null && --summonCooldown <= 0) {
+            if (getVariant() == 0 && getTarget() != null && erased < 0.5f && --summonCooldown <= 0) {
                 summonCooldown = 300;
                 DoodleMobEntity minion = new DoodleMobEntity(ModEntities.DOODLE_MOB, getWorld());
                 minion.setVariant(1 + random.nextInt(2));
@@ -83,6 +93,14 @@ public class DoodleMobEntity extends HostileEntity {
                 getWorld().spawnEntity(minion);
             }
         }
+    }
+
+    public void applyEraseTick(PlayerEntity player, float amount) {
+        if (this.getWorld() instanceof ServerWorld sw) {
+            sw.spawnParticles(ParticleTypes.CLOUD, getX(), getBodyY(0.45), getZ(), 8, 0.3, 0.4, 0.3, 0.03);
+        }
+        // Magic damage bypasses normal weapon resistance
+        super.damage(this.getDamageSources().magic(), amount);
     }
 
     private void eraseNearbyDoodleBlock() {
@@ -100,11 +118,9 @@ public class DoodleMobEntity extends HostileEntity {
 
     @Override
     public boolean damage(DamageSource source, float amount) {
-        if (source.getAttacker() instanceof PlayerEntity player) {
-            ItemStack weapon = player.getMainHandStack();
-            if (!(weapon.getItem() instanceof EraserItem)) {
-                amount *= 0.15f; // Heavily resistant to normal weapons
-            }
+        // Drawn mobs are almost immune to normal swords/punching — hold RMB with Eraser to erase them!
+        if (source.getAttacker() instanceof PlayerEntity) {
+            amount *= 0.05f;
         }
         return super.damage(source, amount);
     }
@@ -112,9 +128,7 @@ public class DoodleMobEntity extends HostileEntity {
     @Override
     protected void dropLoot(DamageSource damageSource, boolean causedByPlayer) {
         super.dropLoot(damageSource, causedByPlayer);
-        if (causedByPlayer) {
-            this.dropStack(new ItemStack(ModItems.LIVING_LEAD, getVariant() == 0 ? 2 : 1));
-        }
+        this.dropStack(new ItemStack(ModItems.LIVING_LEAD, getVariant() == 0 ? 2 : 1));
     }
 
     @Override

@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "all": "doodleworld:block/doodle_chest",
+    "particle": "doodleworld:block/doodle_chest"
+  },
+  "elements": [{
+    "from": [1, 0, 1], "to": [15, 14, 15], "shade": false,
+    "faces": {
+      "north": { "texture": "#all" }, "south": { "texture": "#all" },
+      "east":  { "texture": "#all" }, "west":  { "texture": "#all" },
+      "up":    { "texture": "#all" }, "down":  { "texture": "#all" }
+    }
+  }]
+}

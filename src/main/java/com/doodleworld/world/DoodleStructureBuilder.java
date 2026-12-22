@@ -4,6 +4,7 @@ import com.doodleworld.api.SketchResult;
 import com.doodleworld.registry.ModBlocks;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.DoorBlock;
+import net.minecraft.block.LadderBlock;
 import net.minecraft.block.enums.DoubleBlockHalf;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -30,16 +31,19 @@ public class DoodleStructureBuilder {
 
         switch (res.structType()) {
             case "house" -> buildHouse(world, groundOrigin, facing, res.width(), res.height(), res.quality(), rand);
-            case "wall" -> buildWall(world, groundOrigin, facing, res.width(), res.height(), res.quality(), rand);
-            case "bridge" -> buildBridge(world, rawOrigin, facing, Math.max(res.width(), 7));
-            case "tower" -> buildTower(world, groundOrigin, res.width(), Math.max(res.height(), 7));
+            case "tower" -> buildTower(world, groundOrigin, facing, res.width(), Math.max(res.height(), 8), res.quality());
+            case "bridge" -> buildBridge(world, rawOrigin, facing, Math.max(res.width() + 2, 9));
+            case "fence" -> buildFence(world, groundOrigin, facing, Math.max(res.width() + 2, 7));
+            case "wall" -> buildWall(world, groundOrigin, facing, Math.max(res.width(), 7), Math.max(res.height(), 4), res.quality(), rand);
+            case "door_tunnel" -> buildDoorTunnel(world, rawOrigin, facing);
+            case "ladder" -> buildLadder(world, rawOrigin, facing, Math.max(res.height(), 6));
             default -> extrude2DSketch(world, groundOrigin, facing, pngBytes);
         }
     }
 
     private static BlockPos snapToGround(ServerWorld world, BlockPos pos) {
         BlockPos cur = pos;
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < 14; i++) {
             if (!world.getBlockState(cur.down()).isAir() && !world.getBlockState(cur.down()).isReplaceable()) {
                 return cur;
             }
@@ -62,7 +66,6 @@ public class DoodleStructureBuilder {
                     BlockPos p = center.add(x, y, z);
                     if (isEdge) {
                         if (q <= 3 && !isCorner && rand.nextFloat() < 0.16f) continue;
-                        // Hand-drawn doodle glass windows on walls
                         if (y == 1 && !isCorner && (Math.abs(x) == 1 || Math.abs(z) == 1) && q >= 4) {
                             world.setBlockState(p, ModBlocks.DOODLE_GLASS.getDefaultState());
                         } else {
@@ -75,7 +78,6 @@ public class DoodleStructureBuilder {
             }
         }
 
-        // Triangular pitched roof
         for (int layer = 0; layer <= half; layer++) {
             int span = half - layer;
             int shift = (q <= 3 && layer == half) ? 1 : 0;
@@ -86,7 +88,6 @@ public class DoodleStructureBuilder {
             }
         }
 
-        // Door facing player
         BlockPos doorPos = center.offset(facing.getOpposite(), half);
         world.setBlockState(doorPos, ModBlocks.DOODLE_DOOR.getDefaultState()
                 .with(DoorBlock.FACING, facing)
@@ -96,37 +97,154 @@ public class DoodleStructureBuilder {
                 .with(DoorBlock.HALF, DoubleBlockHalf.UPPER));
     }
 
+    // Proper medieval watchtower with door, ladder, doodle glass windows, overhanging top & battlements!
+    private static void buildTower(ServerWorld world, BlockPos origin, Direction facing, int w, int h, int q) {
+        int r = 2; // 5x5 tower footprint
+        BlockPos center = origin.offset(facing, r);
+
+        for (int y = -1; y < h; y++) {
+            for (int x = -r; x <= r; x++) {
+                for (int z = -r; z <= r; z++) {
+                    BlockPos p = center.add(x, y, z);
+                    if (y == -1) {
+                        world.setBlockState(p, ModBlocks.DOODLE_BLOCK.getDefaultState());
+                        continue;
+                    }
+                    boolean isCorner = Math.abs(x) == r && Math.abs(z) == r;
+                    boolean isEdge = Math.abs(x) == r || Math.abs(z) == r;
+                    if (isEdge) {
+                        if ((y == 3 || y == 6) && !isCorner && (x == 0 || z == 0)) {
+                            world.setBlockState(p, ModBlocks.DOODLE_GLASS.getDefaultState());
+                        } else {
+                            world.setBlockState(p, ModBlocks.DOODLE_BLOCK.getDefaultState());
+                        }
+                    } else {
+                        world.setBlockState(p, Blocks.AIR.getDefaultState());
+                    }
+                }
+            }
+        }
+
+        // Overhanging top observation deck (7x7) with battlements (зубцы)
+        int topR = r + 1;
+        for (int x = -topR; x <= topR; x++) {
+            for (int z = -topR; z <= topR; z++) {
+                boolean isOuter = Math.abs(x) == topR || Math.abs(z) == topR;
+                // Floor of deck (leave 1-block hatch for ladder)
+                if (!(x == 0 && z == 0)) {
+                    world.setBlockState(center.add(x, h, z), ModBlocks.DOODLE_ROOF.getDefaultState());
+                }
+                if (isOuter) {
+                    world.setBlockState(center.add(x, h + 1, z), ModBlocks.DOODLE_BLOCK.getDefaultState());
+                    if ((Math.abs(x) + Math.abs(z)) % 2 == 0) {
+                        world.setBlockState(center.add(x, h + 2, z), ModBlocks.DOODLE_BLOCK.getDefaultState());
+                    }
+                }
+            }
+        }
+
+        // Entrance door
+        BlockPos doorPos = center.offset(facing.getOpposite(), r);
+        world.setBlockState(doorPos, ModBlocks.DOODLE_DOOR.getDefaultState()
+                .with(DoorBlock.FACING, facing)
+                .with(DoorBlock.HALF, DoubleBlockHalf.LOWER));
+        world.setBlockState(doorPos.up(), ModBlocks.DOODLE_DOOR.getDefaultState()
+                .with(DoorBlock.FACING, facing)
+                .with(DoorBlock.HALF, DoubleBlockHalf.UPPER));
+
+        // Interior ladder up to the roof deck
+        BlockPos ladderCol = center.offset(facing, r - 1);
+        for (int y = 0; y <= h; y++) {
+            world.setBlockState(ladderCol.up(y), Blocks.LADDER.getDefaultState()
+                    .with(LadderBlock.FACING, facing.getOpposite()));
+        }
+    }
+
+    // Arched bridge with Doodle Fence railings and support pillars down to ground/water!
+    private static void buildBridge(ServerWorld world, BlockPos origin, Direction facing, int length) {
+        Direction side = facing.rotateYClockwise();
+        int len = Math.max(7, length);
+        for (int i = 0; i < len; i++) {
+            // Smooth arch profile
+            double t = (double) i / Math.max(1, len - 1);
+            int archY = (int) Math.round(Math.sin(t * Math.PI) * 2.0);
+            BlockPos deck = origin.offset(facing, i).up(archY - 1);
+
+            for (int s = -1; s <= 1; s++) {
+                world.setBlockState(deck.offset(side, s), ModBlocks.DOODLE_BLOCK.getDefaultState());
+                world.setBlockState(deck.offset(side, s).up(1), Blocks.AIR.getDefaultState());
+                world.setBlockState(deck.offset(side, s).up(2), Blocks.AIR.getDefaultState());
+            }
+
+            // Doodle Fence railings on both sides
+            world.setBlockState(deck.offset(side, -1).up(1), ModBlocks.DOODLE_FENCE.getDefaultState());
+            world.setBlockState(deck.offset(side, 1).up(1), ModBlocks.DOODLE_FENCE.getDefaultState());
+
+            // Support pillars every 4 blocks going down until solid ground
+            if (i == 0 || i == len - 1 || i % 4 == 0) {
+                for (int s : new int[]{-1, 1}) {
+                    BlockPos pillar = deck.offset(side, s).down();
+                    for (int d = 0; d < 12; d++) {
+                        if (!world.getBlockState(pillar).isAir() && !world.getBlockState(pillar).isReplaceable()) break;
+                        world.setBlockState(pillar, ModBlocks.DOODLE_BLOCK.getDefaultState());
+                        pillar = pillar.down();
+                    }
+                }
+            }
+        }
+    }
+
+    // Hand-drawn Doodle Fence line
+    private static void buildFence(ServerWorld world, BlockPos origin, Direction facing, int width) {
+        Direction side = facing.rotateYClockwise();
+        int half = width / 2;
+        for (int i = -half; i <= half; i++) {
+            BlockPos p = snapToGround(world, origin.offset(side, i).up(2));
+            world.setBlockState(p, ModBlocks.DOODLE_FENCE.getDefaultState());
+        }
+    }
+
+    // Fortress-style wall with battlements (зубцы)
     private static void buildWall(ServerWorld world, BlockPos origin, Direction facing, int w, int h, int q, Random rand) {
         Direction side = facing.rotateYClockwise();
         int half = w / 2;
         for (int i = -half; i <= half; i++) {
             for (int y = 0; y < h; y++) {
-                if (q <= 3 && rand.nextFloat() < 0.2f) continue;
+                if (q <= 3 && rand.nextFloat() < 0.18f) continue;
                 world.setBlockState(origin.offset(side, i).up(y), ModBlocks.DOODLE_BLOCK.getDefaultState());
             }
-        }
-    }
-
-    private static void buildBridge(ServerWorld world, BlockPos origin, Direction facing, int length) {
-        Direction side = facing.rotateYClockwise();
-        for (int i = 0; i < length; i++) {
-            BlockPos p = origin.offset(facing, i).down();
-            world.setBlockState(p, ModBlocks.DOODLE_BLOCK.getDefaultState());
-            world.setBlockState(p.offset(side, 1), ModBlocks.DOODLE_BLOCK.getDefaultState());
-            world.setBlockState(p.offset(side, -1), ModBlocks.DOODLE_BLOCK.getDefaultState());
-        }
-    }
-
-    private static void buildTower(ServerWorld world, BlockPos origin, int w, int h) {
-        int r = Math.max(1, Math.min(2, w / 2));
-        for (int y = 0; y < h; y++) {
-            for (int x = -r; x <= r; x++) {
-                for (int z = -r; z <= r; z++) {
-                    if (Math.abs(x) == r || Math.abs(z) == r) {
-                        world.setBlockState(origin.add(x, y, z), ModBlocks.DOODLE_BLOCK.getDefaultState());
-                    }
-                }
+            if ((i + half) % 2 == 0) {
+                world.setBlockState(origin.offset(side, i).up(h), ModBlocks.DOODLE_BLOCK.getDefaultState());
             }
+        }
+    }
+
+    // Cartoon door-in-a-cliff trick: carves a 3-block deep tunnel and places a Doodle Door!
+    private static void buildDoorTunnel(ServerWorld world, BlockPos origin, Direction facing) {
+        BlockPos base = snapToGround(world, origin);
+        for (int d = 0; d <= 3; d++) {
+            BlockPos p = base.offset(facing, d);
+            world.setBlockState(p, Blocks.AIR.getDefaultState());
+            world.setBlockState(p.up(), Blocks.AIR.getDefaultState());
+        }
+        world.setBlockState(base, ModBlocks.DOODLE_DOOR.getDefaultState()
+                .with(DoorBlock.FACING, facing)
+                .with(DoorBlock.HALF, DoubleBlockHalf.LOWER));
+        world.setBlockState(base.up(), ModBlocks.DOODLE_DOOR.getDefaultState()
+                .with(DoorBlock.FACING, facing)
+                .with(DoorBlock.HALF, DoubleBlockHalf.UPPER));
+    }
+
+    // Vertical ladder up a cliff/wall
+    private static void buildLadder(ServerWorld world, BlockPos origin, Direction facing, int height) {
+        BlockPos base = snapToGround(world, origin);
+        for (int y = 0; y < height; y++) {
+            BlockPos p = base.up(y);
+            if (world.getBlockState(p.offset(facing)).isAir()) {
+                world.setBlockState(p.offset(facing), ModBlocks.DOODLE_BLOCK.getDefaultState());
+            }
+            world.setBlockState(p, Blocks.LADDER.getDefaultState()
+                    .with(LadderBlock.FACING, facing.getOpposite()));
         }
     }
 
