@@ -14,7 +14,7 @@ public class DoodleConfig {
     private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("doodlemod.json");
 
     public String geminiApiKey = "";
-    public String model = "gemini-2.5-flash-lite";
+    public String model = "gemini-3.5-flash-lite";
     public boolean disableVanillaCrafting = true;
     public int raidIntervalMinutes = 17;
 

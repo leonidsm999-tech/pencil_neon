@@ -23,6 +23,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class GeminiSketchClient {
+    private static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
     private static HttpClient httpClient;
     private static final Map<String, SketchResult> CACHE = new ConcurrentHashMap<>();
 
@@ -49,7 +50,7 @@ public class GeminiSketchClient {
             if (apiKey == null || apiKey.isBlank()) {
                 return new TestResult(false, 0, "Ключ пуст (будет работать оффлайн-режим)");
             }
-            String cleanModel = (model == null || model.isBlank()) ? "gemini-2.5-flash-lite" : model.trim();
+            String cleanModel = (model == null || model.isBlank()) ? DEFAULT_MODEL : model.trim();
             long start = System.currentTimeMillis();
             try {
                 JsonObject root = new JsonObject();
@@ -120,7 +121,7 @@ public class GeminiSketchClient {
                 JsonObject body = buildGeminiPayload(b64, ULTRA_SHORT_PROMPT + modeHint);
 
                 String model = DoodleConfig.get().model;
-                if (model == null || model.isBlank()) model = "gemini-2.5-flash-lite";
+                if (model == null || model.isBlank()) model = DEFAULT_MODEL;
                 String url = "https://generativelanguage.googleapis.com/v1beta/models/" + model.trim() + ":generateContent?key=" + apiKey.trim();
 
                 HttpRequest req = HttpRequest.newBuilder()
@@ -167,9 +168,9 @@ public class GeminiSketchClient {
         contents.add(content);
         root.add("contents", contents);
 
+        // No deprecated temperature/top_p so Gemini 3.5+ and Gemini 4 models accept requests cleanly
         JsonObject genConfig = new JsonObject();
         genConfig.addProperty("maxOutputTokens", 80);
-        genConfig.addProperty("temperature", 0.2);
         genConfig.addProperty("responseMimeType", "application/json");
         root.add("generationConfig", genConfig);
 

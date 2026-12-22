@@ -14,11 +14,12 @@ import net.minecraft.text.Text;
 
 public class ApiSettingsScreen extends Screen {
     private static final String[] POPULAR_MODELS = {
-            "gemini-2.5-flash-lite",
-            "gemini-2.5-flash",
-            "gemini-2.0-flash",
-            "gemini-2.5-pro",
-            "gemini-3-flash-preview"
+            "gemini-3.5-flash-lite",
+            "gemini-helium",
+            "gemini-3.8-flash",
+            "gemini-4-hydrogen",
+            "gemini-4-neon",
+            "gemini-4-carbon"
     };
 
     private TextFieldWidget apiKeyField;
@@ -48,7 +49,6 @@ public class ApiSettingsScreen extends Screen {
             }
         }
 
-        // API Key input
         apiKeyField = new TextFieldWidget(this.textRenderer, cx - 140, top + 20, 236, 20, Text.literal("API Key"));
         apiKeyField.setMaxLength(128);
         apiKeyField.setText(DoodleConfig.get().geminiApiKey != null ? DoodleConfig.get().geminiApiKey : "");
@@ -63,7 +63,6 @@ public class ApiSettingsScreen extends Screen {
         }).dimensions(cx + 100, top + 20, 60, 20).build();
         this.addDrawableChild(toggleMaskBtn);
 
-        // Popular model selector button
         presetBtn = ButtonWidget.builder(Text.literal("Пресет: " + POPULAR_MODELS[presetIndex]), b -> {
             presetIndex = (presetIndex + 1) % POPULAR_MODELS.length;
             String chosen = POPULAR_MODELS[presetIndex];
@@ -72,17 +71,14 @@ public class ApiSettingsScreen extends Screen {
         }).dimensions(cx - 140, top + 58, 300, 20).build();
         this.addDrawableChild(presetBtn);
 
-        // Custom / editable model ID field
         modelField = new TextFieldWidget(this.textRenderer, cx - 140, top + 84, 300, 20, Text.literal("Model ID"));
         modelField.setMaxLength(64);
         modelField.setText(curModel);
         this.addDrawableChild(modelField);
 
-        // Test Connection button
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Проверить соединение"), b -> runConnectionTest())
                 .dimensions(cx - 140, top + 118, 146, 20).build());
 
-        // Save button
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Сохранить и закрыть"), b -> saveAndClose())
                 .dimensions(cx + 14, top + 118, 146, 20).build());
     }
@@ -129,7 +125,6 @@ public class ApiSettingsScreen extends Screen {
         this.close();
     }
 
-    // Override renderBackground WITHOUT applyBlur() so the UI is 100% crisp and unblurred!
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, this.width, this.height, 0x88000000);
@@ -142,7 +137,6 @@ public class ApiSettingsScreen extends Screen {
         int cx = this.width / 2;
         int top = this.height / 2 - 75;
 
-        // Crisp paper-styled panel
         context.fill(cx - 156, top - 24, cx + 176, top + 166, 0xFF0A0A0A);
         context.fill(cx - 153, top - 21, cx + 173, top + 163, 0xFF202226);
 
