@@ -10,25 +10,40 @@ import com.doodleworld.network.ModNetworking;
 import com.doodleworld.registry.*;
 import com.doodleworld.world.DoodleRaidManager;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 import net.minecraft.block.AbstractFurnaceBlock;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.PotionContentsComponent;
+import net.minecraft.entity.projectile.thrown.PotionEntity;
+import net.minecraft.entity.vehicle.BoatEntity;
+import net.minecraft.item.*;
+import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.math.BlockPos;
+import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class DoodleWorldMod implements ModInitializer {
     public static final String MOD_ID = "doodleworld";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+    private static final Map<UUID, Long> RECENT_DOODLE_BOAT_USE = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> RECENT_DOODLE_POTION_USE = new ConcurrentHashMap<>();
 
     @Override
     public void onInitialize() {
@@ -50,6 +65,52 @@ public class DoodleWorldMod implements ModInitializer {
         flammables.add(ModBlocks.DOODLE_CHEST, 45, 80);
 
         ServerTickEvents.END_SERVER_TICK.register(DoodleRaidManager::onServerTick);
+
+        // Track when a player places a drawn Boat or throws a drawn Splash Potion
+        UseItemCallback.EVENT.register((player, world, hand) -> {
+            ItemStack stack = player.getStackInHand(hand);
+            if (!world.isClient && stack.contains(ModComponents.DOODLE_DATA)) {
+                if (stack.getItem() instanceof BoatItem) {
+                    RECENT_DOODLE_BOAT_USE.put(player.getUuid(), world.getTime());
+                } else if (stack.getItem() instanceof ThrowablePotionItem) {
+                    RECENT_DOODLE_POTION_USE.put(player.getUuid(), world.getTime());
+                }
+            }
+            return TypedActionResult.pass(stack);
+        });
+
+        // Tag spawned drawn boats & splash potions
+        ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
+            if (entity instanceof BoatEntity boat && !boat.getCommandTags().contains("doodle_boat")) {
+                var p = world.getClosestPlayer(boat, 6.0);
+                if (p != null) {
+                    Long t = RECENT_DOODLE_BOAT_USE.get(p.getUuid());
+                    if (t != null && world.getTime() - t <= 3) {
+                        boat.addCommandTag("doodle_boat");
+                    }
+                }
+            } else if (entity instanceof PotionEntity potion && !potion.getCommandTags().contains("doodle_potion")) {
+                if (potion.getOwner() != null) {
+                    Long t = RECENT_DOODLE_POTION_USE.get(potion.getOwner().getUuid());
+                    if (t != null && world.getTime() - t <= 3) {
+                        potion.addCommandTag("doodle_potion");
+                    }
+                }
+            }
+        });
+
+        // Colored paint splat on the ground when a drawn splash potion lands!
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity, world) -> {
+            if (entity instanceof PotionEntity potion && potion.getCommandTags().contains("doodle_potion")) {
+                PotionContentsComponent pc = potion.getStack().get(DataComponentTypes.POTION_CONTENTS);
+                int rgb = pc != null ? pc.getColor() : 0xFF55AA;
+                float r = ((rgb >> 16) & 0xFF) / 255.0f;
+                float g = ((rgb >> 8) & 0xFF) / 255.0f;
+                float b = (rgb & 0xFF) / 255.0f;
+                var splat = new DustParticleEffect(new Vector3f(r, g, b), 2.2f);
+                world.spawnParticles(splat, potion.getX(), potion.getY() + 0.15, potion.getZ(), 45, 1.4, 0.08, 1.4, 0.0);
+            }
+        });
 
         // Placing a drawn Chest or Furnace item places our custom drawn block with the player's sketch!
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
@@ -98,11 +159,11 @@ public class DoodleWorldMod implements ModInitializer {
                 pencil.set(ModComponents.PENCIL_INK, 50);
                 player.giveItemStack(pencil);
                 player.giveItemStack(new ItemStack(ModItems.ERASER));
-                player.sendMessage(Text.literal("[Мир-каракуля] Зажми ПКМ карандашом, чтобы рисовать! [G] — материализовать, [X] — стереть, [R] — режим, [K] — API.")
+                player.sendMessage(Text.literal("[Мир-каракуля] ПКМ — рисовать | Shift+Колёсико — дистанция | [G] — создать | [X] — стереть | [R] — режим | [K] — API.")
                         .formatted(Formatting.YELLOW), false);
             }
         });
 
-        LOGGER.info("DoodleWorld v3.1 initialized!");
+        LOGGER.info("DoodleWorld v3.2 initialized!");
     }
 }

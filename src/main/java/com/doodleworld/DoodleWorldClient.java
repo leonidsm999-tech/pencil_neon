@@ -33,8 +33,10 @@ import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.client.render.block.entity.BlockEntityRendererFactories;
 import net.minecraft.client.render.entity.PlayerEntityRenderer;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.projectile.ProjectileUtil;
+import net.minecraft.item.ItemStack;
 import net.minecraft.particle.BlockStateParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.sound.SoundEvents;
@@ -53,6 +55,7 @@ public class DoodleWorldClient implements ClientModInitializer {
 
     private static boolean prevRawXDown = false;
     private static int eraseTickCounter = 0;
+    private static int eatSoundCounter = 0;
     private static int inkSplatTicks = 0;
     private static int inkSplatMaxTicks = 80;
 
@@ -104,6 +107,18 @@ public class DoodleWorldClient implements ClientModInitializer {
                 prevRawXDown = false;
             }
 
+            // Paper crunch sound while eating drawn food!
+            if (client.player.isUsingItem()) {
+                ItemStack activeItem = client.player.getActiveItem();
+                if (activeItem.contains(ModComponents.DOODLE_DATA) && activeItem.contains(DataComponentTypes.FOOD)) {
+                    if (++eatSoundCounter % 6 == 0) {
+                        client.player.playSound(SoundEvents.ITEM_BOOK_PAGE_TURN, 0.7f, 1.35f);
+                    }
+                }
+            } else {
+                eatSoundCounter = 0;
+            }
+
             handleEraserRubbing(client);
         });
 
@@ -121,7 +136,6 @@ public class DoodleWorldClient implements ClientModInitializer {
         WorldRenderEvents.AFTER_TRANSLUCENT.register(InWorldDrawingManager::onWorldRender);
         HudRenderCallback.EVENT.register(DoodleWorldClient::renderInkSplatOverlay);
 
-        // Cardboard sticker armor on player head & chest!
         LivingEntityFeatureRendererRegistrationCallback.EVENT.register((entityType, entityRenderer, registrationHelper, context) -> {
             if (entityRenderer instanceof PlayerEntityRenderer playerRenderer) {
                 registrationHelper.register(new DoodleArmorFeatureRenderer(playerRenderer));
@@ -148,7 +162,6 @@ public class DoodleWorldClient implements ClientModInitializer {
         int h = ctx.getScaledWindowHeight();
         int drip = (int) ((1.0f - ratio) * 28.0f);
 
-        // Draw several cartoon black ink blotches dripping down the screen
         int[][] blotches = {
                 { w / 2, h / 2, 72 },
                 { w / 3, h / 3, 56 },
@@ -160,7 +173,7 @@ public class DoodleWorldClient implements ClientModInitializer {
             int cx = b[0], cy = b[1] + drip, r = b[2];
             ctx.fill(cx - r, cy - r / 2, cx + r, cy + r / 2, color);
             ctx.fill(cx - r / 2, cy - r, cx + r / 2, cy + r, color);
-            ctx.fill(cx - r / 5, cy + r / 2, cx + r / 5, cy + r + drip, color); // Ink drip tail
+            ctx.fill(cx - r / 5, cy + r / 2, cx + r / 5, cy + r + drip, color);
         }
     }
 

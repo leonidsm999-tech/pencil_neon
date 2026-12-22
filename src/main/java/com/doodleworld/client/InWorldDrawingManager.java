@@ -25,7 +25,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class InWorldDrawingManager {
-    private static final float PLANE_HALF_SIZE = 12.0f; // Huge 24x24 block invisible drawing space!
+    private static final float PLANE_HALF_SIZE = 12.0f; // 24x24 invisible drawing space
+    private static double drawDistance = 4.5;           // Adjustable via Shift + Mouse Scroll (1.5 .. 16.0)
+    private static long lastDistChangeMs = 0L;
 
     private static boolean active = false;
     private static boolean processing = false;
@@ -44,6 +46,31 @@ public class InWorldDrawingManager {
 
     public static boolean isActive() {
         return active && !strokes.isEmpty();
+    }
+
+    public static boolean handleMouseScroll(MinecraftClient client, double vertical) {
+        if (client.player == null) return false;
+        ItemStack pencilStack = getHeldPencil(client);
+        if (pencilStack.isEmpty()) return false;
+
+        // Adjust distance with Shift + Scroll OR Scroll while holding RMB
+        boolean wantsAdjust = client.player.isSneaking() || client.options.useKey.isPressed();
+        if (!wantsAdjust) return false;
+
+        double delta = vertical > 0 ? 0.5 : -0.5;
+        drawDistance = Math.max(1.5, Math.min(16.0, Math.round((drawDistance + delta) * 2.0) / 2.0));
+        lastDistChangeMs = System.currentTimeMillis();
+
+        // If already drawing in air, shift the plane smoothly to the new distance!
+        if (active && !processing && worldMode) {
+            Vec3d eye = client.player.getCameraPosVec(1.0f);
+            Vec3d look = client.player.getRotationVec(1.0f).normalize();
+            planeOrigin = eye.add(look.multiply(drawDistance));
+        }
+
+        client.player.sendMessage(Text.literal(String.format("Дистанция рисования: %.1f бл.", drawDistance))
+                .formatted(Formatting.AQUA), true);
+        return true;
     }
 
     public static void clear() {
@@ -84,7 +111,6 @@ public class InWorldDrawingManager {
 
     private static void sampleStroke(MinecraftClient client, float tickDelta) {
         if (processing) {
-            // Safety timeout (20s) in case server never responds
             if (System.currentTimeMillis() - processingStartMs > 20000L) {
                 clear();
             }
@@ -152,7 +178,10 @@ public class InWorldDrawingManager {
         Vec3d eye = client.player.getCameraPosVec(tickDelta);
         Vec3d look = client.player.getRotationVec(tickDelta).normalize();
 
-        if (!isWorldMode && client.crosshairTarget instanceof BlockHitResult bhr && bhr.getType() == HitResult.Type.BLOCK) {
+        // If looking down at the ground (pitch > 40 deg) even in World mode -> anchor flat at feet/ground so bridges can be drawn right under your feet!
+        boolean lookingDown = client.player.getPitch() > 40.0f;
+
+        if ((!isWorldMode || lookingDown) && client.crosshairTarget instanceof BlockHitResult bhr && bhr.getType() == HitResult.Type.BLOCK) {
             Vec3d normal = Vec3d.of(bhr.getSide().getVector()).normalize();
             planeNormal = normal;
             planeOrigin = bhr.getPos().add(normal.multiply(0.025));
@@ -166,8 +195,16 @@ public class InWorldDrawingManager {
                 planeUp = new Vec3d(0, 1, 0);
                 planeRight = planeUp.crossProduct(planeNormal).normalize();
             }
+        } else if (lookingDown && isWorldMode) {
+            // Looking down over a chasm/void: anchor horizontal plane right under player's feet!
+            planeNormal = new Vec3d(0, 1, 0);
+            planeOrigin = new Vec3d(client.player.getX(), client.player.getY() + 0.03, client.player.getZ());
+            Vec3d flatLook = new Vec3d(look.x, 0, look.z);
+            if (flatLook.lengthSquared() < 0.001) flatLook = new Vec3d(0, 0, 1);
+            planeUp = flatLook.normalize();
+            planeRight = planeUp.crossProduct(planeNormal).normalize();
         } else {
-            double dist = isWorldMode ? 4.5 : 2.8;
+            double dist = isWorldMode ? drawDistance : Math.min(drawDistance, 4.5);
             planeOrigin = eye.add(look.multiply(dist));
             planeNormal = look.multiply(-1).normalize();
             Vec3d worldUp = Math.abs(planeNormal.y) > 0.95 ? new Vec3d(1, 0, 0) : new Vec3d(0, 1, 0);
@@ -184,7 +221,7 @@ public class InWorldDrawingManager {
         if (Math.abs(denom) < 1e-4) return null;
 
         double t = planeOrigin.subtract(eye).dotProduct(planeNormal) / denom;
-        if (t < 0.2 || t > 42.0) return null;
+        if (t < 0.2 || t > 48.0) return null;
 
         Vec3d hit = eye.add(dir.multiply(t));
         Vec3d rel = hit.subtract(planeOrigin);
@@ -251,7 +288,6 @@ public class InWorldDrawingManager {
             ImageIO.write(img, "png", out);
 
             Vec3d spawnCenter = uvToWorld(centerU, centerV);
-            // Keep sketch visible and pulsing while AI processes it!
             processing = true;
             processingStartMs = System.currentTimeMillis();
             currentStroke = null;
@@ -280,13 +316,41 @@ public class InWorldDrawingManager {
         float tickDelta = ctx.tickCounter().getTickDelta(false);
         sampleStroke(client, tickDelta);
 
-        if (!active || strokes.isEmpty()) return;
-
         MatrixStack matrices = ctx.matrixStack();
         VertexConsumerProvider consumers = ctx.consumers();
         if (matrices == null || consumers == null) return;
 
         Vec3d cam = ctx.camera().getPos();
+
+        // Show subtle depth-preview marker for 2 seconds after scrolling distance (when not actively drawing)
+        if (!active && client.player != null && !getHeldPencil(client).isEmpty()
+                && (System.currentTimeMillis() - lastDistChangeMs < 2000L || client.player.isSneaking())) {
+            Vec3d eye = client.player.getCameraPosVec(tickDelta);
+            Vec3d look = client.player.getRotationVec(tickDelta).normalize();
+            Vec3d previewPos = eye.add(look.multiply(drawDistance));
+            Vec3d right = new Vec3d(0, 1, 0).crossProduct(look);
+            if (right.lengthSquared() < 1e-4) right = new Vec3d(1, 0, 0);
+            else right = right.normalize();
+            Vec3d up = look.crossProduct(right).normalize();
+
+            matrices.push();
+            matrices.translate(-cam.x, -cam.y, -cam.z);
+            VertexConsumer pvc = consumers.getBuffer(RenderLayer.getDebugQuads());
+            MatrixStack.Entry pe = matrices.peek();
+            float r = (float) Math.max(0.03, drawDistance * 0.012);
+            Vec3d c1 = previewPos.subtract(right.multiply(r)).subtract(up.multiply(r));
+            Vec3d c2 = previewPos.add(right.multiply(r)).subtract(up.multiply(r));
+            Vec3d c3 = previewPos.add(right.multiply(r)).add(up.multiply(r));
+            Vec3d c4 = previewPos.subtract(right.multiply(r)).add(up.multiply(r));
+            pvc.vertex(pe, (float) c1.x, (float) c1.y, (float) c1.z).color(20, 20, 20, 190);
+            pvc.vertex(pe, (float) c2.x, (float) c2.y, (float) c2.z).color(20, 20, 20, 190);
+            pvc.vertex(pe, (float) c3.x, (float) c3.y, (float) c3.z).color(20, 20, 20, 190);
+            pvc.vertex(pe, (float) c4.x, (float) c4.y, (float) c4.z).color(20, 20, 20, 190);
+            matrices.pop();
+        }
+
+        if (!active || strokes.isEmpty()) return;
+
         matrices.push();
         matrices.translate(-cam.x, -cam.y, -cam.z);
 
@@ -299,7 +363,7 @@ public class InWorldDrawingManager {
         int shade = 12;
         if (processing) {
             double pulse = 0.5 + 0.5 * Math.sin((System.currentTimeMillis() - processingStartMs) * 0.012);
-            shade = (int) (12 + pulse * 120); // Subtle pulsing while AI thinks
+            shade = (int) (12 + pulse * 120);
         }
 
         for (List<float[]> stroke : strokes) {

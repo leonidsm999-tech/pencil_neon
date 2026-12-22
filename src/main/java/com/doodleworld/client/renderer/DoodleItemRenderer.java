@@ -116,6 +116,22 @@ public class DoodleItemRenderer {
         vc.vertex(entry, 0.5f, 0.5f, 0.0f).color(255, 255, 255, 255).texture(1.0f, 0.0f).overlay(overlay).light(fullbright).normal(entry, 0, 0, 1);
         vc.vertex(entry, -0.5f, 0.5f, 0.0f).color(255, 255, 255, 255).texture(0.0f, 0.0f).overlay(overlay).light(fullbright).normal(entry, 0, 0, 1);
 
+                // Sticking paper arrow on a battle-worn drawn shield!
+        if (shieldScratchStage >= 2) {
+            matrices.push();
+            matrices.translate(0.12f, 0.08f, 0.02f);
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(35.0f));
+            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-25.0f));
+            VertexConsumer avc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(
+                    Identifier.of(DoodleWorldMod.MOD_ID, "textures/entity/doodle_arrow.png")));
+            MatrixStack.Entry ae = matrices.peek();
+            avc.vertex(ae, -0.25f, -0.09f, 0.0f).color(255, 255, 255, 255).texture(0, 1).overlay(overlay).light(fullbright).normal(ae, 0, 0, 1);
+            avc.vertex(ae, 0.25f, -0.09f, 0.0f).color(255, 255, 255, 255).texture(1, 1).overlay(overlay).light(fullbright).normal(ae, 0, 0, 1);
+            avc.vertex(ae, 0.25f, 0.09f, 0.0f).color(255, 255, 255, 255).texture(1, 0).overlay(overlay).light(fullbright).normal(ae, 0, 0, 1);
+            avc.vertex(ae, -0.25f, 0.09f, 0.0f).color(255, 255, 255, 255).texture(0, 0).overlay(overlay).light(fullbright).normal(ae, 0, 0, 1);
+            matrices.pop();
+        }
+
         // Live red compass needle pointing toward world spawn!
         if (stack.isOf(Items.COMPASS) && player != null && client.world != null) {
             BlockPos spawn = client.world.getSpawnPos();
