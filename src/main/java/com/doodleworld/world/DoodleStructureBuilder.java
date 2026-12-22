@@ -62,9 +62,9 @@ public class DoodleStructureBuilder {
                     BlockPos p = center.add(x, y, z);
                     if (isEdge) {
                         if (q <= 3 && !isCorner && rand.nextFloat() < 0.16f) continue;
-                        // Simple window cutouts on middle wall height
+                        // Hand-drawn doodle glass windows on walls
                         if (y == 1 && !isCorner && (Math.abs(x) == 1 || Math.abs(z) == 1) && q >= 4) {
-                            world.setBlockState(p, Blocks.GLASS_PANE.getDefaultState());
+                            world.setBlockState(p, ModBlocks.DOODLE_GLASS.getDefaultState());
                         } else {
                             world.setBlockState(p, ModBlocks.DOODLE_BLOCK.getDefaultState());
                         }
@@ -94,11 +94,6 @@ public class DoodleStructureBuilder {
         world.setBlockState(doorPos.up(), ModBlocks.DOODLE_DOOR.getDefaultState()
                 .with(DoorBlock.FACING, facing)
                 .with(DoorBlock.HALF, DoubleBlockHalf.UPPER));
-
-        if (q >= 8) {
-            world.setBlockState(center.add(0, 0, 0), Blocks.CHEST.getDefaultState());
-            world.setBlockState(center.add(1, 0, 0), Blocks.TORCH.getDefaultState());
-        }
     }
 
     private static void buildWall(ServerWorld world, BlockPos origin, Direction facing, int w, int h, int q, Random rand) {

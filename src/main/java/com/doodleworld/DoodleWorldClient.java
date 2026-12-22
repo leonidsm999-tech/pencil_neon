@@ -26,6 +26,8 @@ public class DoodleWorldClient implements ClientModInitializer {
     public static KeyBinding KEY_TOGGLE_MODE;
     public static KeyBinding KEY_API_MENU;
 
+    private static boolean prevRawXDown = false;
+
     @Override
     public void onInitializeClient() {
         ModNetworking.registerClientReceivers();
@@ -41,6 +43,7 @@ public class DoodleWorldClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null) return;
+
             while (KEY_API_MENU.wasPressed()) {
                 client.setScreen(new ApiSettingsScreen());
             }
@@ -50,8 +53,22 @@ public class DoodleWorldClient implements ClientModInitializer {
             while (KEY_MATERIALIZE.wasPressed()) {
                 InWorldDrawingManager.materialize(client);
             }
+
+            boolean clearedByBinding = false;
             while (KEY_CLEAR_SKETCH.wasPressed()) {
-                InWorldDrawingManager.clear();
+                InWorldDrawingManager.clear(client);
+                clearedByBinding = true;
+            }
+
+            // Direct GLFW fallback for default X key so keybind conflicts with other mods never block erasing!
+            if (client.currentScreen == null && KEY_CLEAR_SKETCH.isDefault()) {
+                boolean rawXDown = InputUtil.isKeyPressed(client.getWindow().getHandle(), GLFW.GLFW_KEY_X);
+                if (rawXDown && !prevRawXDown && !clearedByBinding && InWorldDrawingManager.isActive()) {
+                    InWorldDrawingManager.clear(client);
+                }
+                prevRawXDown = rawXDown;
+            } else {
+                prevRawXDown = false;
             }
         });
 
@@ -61,5 +78,6 @@ public class DoodleWorldClient implements ClientModInitializer {
         EntityRendererRegistry.register(ModEntities.DOODLE_DRAGON, DoodleDragonRenderer::new);
 
         BlockRenderLayerMap.INSTANCE.putBlock(ModBlocks.DOODLE_DOOR, RenderLayer.getCutout());
+        BlockRenderLayerMap.INSTANCE.putBlock(ModBlocks.DOODLE_GLASS, RenderLayer.getCutout());
     }
 }

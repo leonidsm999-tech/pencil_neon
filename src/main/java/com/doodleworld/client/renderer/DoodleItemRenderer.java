@@ -8,13 +8,15 @@ import net.minecraft.client.render.LightmapTextureManager;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.json.ModelTransformationMode;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.math.RotationAxis;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -27,30 +29,26 @@ import java.util.concurrent.ConcurrentHashMap;
 public class DoodleItemRenderer {
     private static final Map<String, Identifier> TEXTURE_CACHE = new ConcurrentHashMap<>();
 
+    // Visual accent modes for dynamic drawn items
+    private record AccentStyle(String tag, int abgrColor, boolean topRegion) {}
+
     public static void renderDoodleItem(ItemStack stack, ModelTransformationMode mode, boolean leftHanded,
-                                        MatrixStack matrices, VertexConsumerProvider consumers, int overlay) {
+                                        MatrixStack matrices, VertexConsumerProvider consumers,
+                                        int overlay, BakedModel model) {
         CustomDoodleData data = stack.get(ModComponents.DOODLE_DATA);
         if (data == null || data.pixelsBase64().isEmpty()) return;
 
-        Identifier texId = getOrCreateTexture(data.pixelsBase64(), data.quality() >= 8);
+        AccentStyle accent = detectAccent(stack);
+        Identifier texId = getOrCreateTexture(data.pixelsBase64(), data.quality() >= 8, accent);
         if (texId == null) return;
 
         matrices.push();
-        if (mode == ModelTransformationMode.GUI) {
-            matrices.translate(0.0f, 0.0f, 0.0f);
-            matrices.scale(0.95f, 0.95f, 0.95f);
-        } else if (mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND || mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND) {
-            matrices.translate(0.0f, 0.12f, 0.0f);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(leftHanded ? 20f : -20f));
-            matrices.scale(0.85f, 0.85f, 0.85f);
-        } else if (mode == ModelTransformationMode.THIRD_PERSON_RIGHT_HAND || mode == ModelTransformationMode.THIRD_PERSON_LEFT_HAND) {
-            matrices.translate(0.0f, 0.15f, 0.05f);
-            matrices.scale(0.65f, 0.65f, 0.65f);
-        } else {
-            matrices.scale(0.55f, 0.55f, 0.55f);
+        // Apply the underlying vanilla item's authentic display transformation:
+        // Swords, pickaxes, axes, shovels, hoes, bows automatically get handheld tool poses!
+        if (model != null) {
+            model.getTransformation().getTransformation(mode).apply(leftHanded, matrices);
         }
 
-        // Fullbright unshaded paper cutout quad
         VertexConsumer vc = consumers.getBuffer(RenderLayer.getEntityCutoutNoCull(texId));
         MatrixStack.Entry entry = matrices.peek();
         int fullbright = LightmapTextureManager.MAX_LIGHT_COORDINATE;
@@ -63,8 +61,40 @@ public class DoodleItemRenderer {
         matrices.pop();
     }
 
-    private static Identifier getOrCreateTexture(String b64, boolean goldBorder) {
-        String key = (goldBorder ? "G:" : "N:") + b64.hashCode();
+    private static AccentStyle detectAccent(ItemStack stack) {
+        Item item = stack.getItem();
+        // Water-filled containers -> sketchy blue fill (ABGR: 0xFFFF9E3B)
+        if (item == Items.WATER_BUCKET || item == Items.AXOLOTL_BUCKET || item == Items.COD_BUCKET
+                || item == Items.SALMON_BUCKET || item == Items.TROPICAL_FISH_BUCKET
+                || item == Items.PUFFERFISH_BUCKET || item == Items.TADPOLE_BUCKET
+                || item == Items.POTION || item == Items.SPLASH_POTION || item == Items.LINGERING_POTION) {
+            return new AccentStyle("WATER", 0xFFFF9E3B, false);
+        }
+        // Lava bucket -> sketchy orange-red fill (ABGR: 0xFF2255FF)
+        if (item == Items.LAVA_BUCKET) {
+            return new AccentStyle("LAVA", 0xFF2255FF, false);
+        }
+        // Milk / Powder Snow bucket -> frosty bright white-blue fill (ABGR: 0xFFFFF4E6)
+        if (item == Items.MILK_BUCKET || item == Items.POWDER_SNOW_BUCKET) {
+            return new AccentStyle("MILK", 0xFFFFF4E6, false);
+        }
+        // Honey bottle -> warm amber fill (ABGR: 0xFF28B8FF)
+        if (item == Items.HONEY_BOTTLE) {
+            return new AccentStyle("HONEY", 0xFF28B8FF, false);
+        }
+        // Torches / Campfire -> top flame accent
+        if (item == Items.TORCH || item == Items.CAMPFIRE) {
+            return new AccentStyle("FLAME", 0xFF289EFF, true);
+        }
+        if (item == Items.SOUL_TORCH || item == Items.SOUL_CAMPFIRE) {
+            return new AccentStyle("SOUL", 0xFFFFEA45, true);
+        }
+        return null;
+    }
+
+    private static Identifier getOrCreateTexture(String b64, boolean goldBorder, AccentStyle accent) {
+        String accentTag = accent != null ? accent.tag() : "PLAIN";
+        String key = (goldBorder ? "G:" : "N:") + accentTag + ":" + b64.hashCode();
         return TEXTURE_CACHE.computeIfAbsent(key, k -> {
             try {
                 byte[] bytes = Base64.getDecoder().decode(b64);
@@ -73,13 +103,23 @@ public class DoodleItemRenderer {
                 int h = src.getHeight();
 
                 boolean[][] isBlack = new boolean[h][w];
+                int minY = h, maxY = 0;
                 for (int y = 0; y < h; y++) {
                     for (int x = 0; x < w; x++) {
-                        isBlack[y][x] = (src.getRGB(x, y) & 0xFF) < 150;
+                        boolean blk = (src.getRGB(x, y) & 0xFF) < 150;
+                        isBlack[y][x] = blk;
+                        if (blk) {
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
                     }
                 }
+                if (minY > maxY) {
+                    minY = 0;
+                    maxY = h - 1;
+                }
 
-                // Flood-fill outside background to transparent so inside stays matte paper-white (#EBECE8)
+                // Flood-fill outside background to transparent
                 boolean[][] outside = new boolean[h][w];
                 ArrayDeque<int[]> q = new ArrayDeque<>();
                 for (int x = 0; x < w; x++) {
@@ -102,15 +142,48 @@ public class DoodleItemRenderer {
                     }
                 }
 
+                // Also detect open-top U-shaped cavity (e.g. hand-drawn bucket without lid)
+                boolean[][] inCavity = new boolean[h][w];
+                if (accent != null && !accent.topRegion()) {
+                    for (int y = 0; y < h; y++) {
+                        int leftWall = -1, rightWall = -1;
+                        for (int x = 0; x < w; x++) {
+                            if (isBlack[y][x]) {
+                                if (leftWall == -1) leftWall = x;
+                                rightWall = x;
+                            }
+                        }
+                        if (leftWall >= 0 && rightWall > leftWall + 1) {
+                            for (int x = leftWall + 1; x < rightWall; x++) {
+                                if (!isBlack[y][x] && hasBlackBelow(isBlack, x, y, h)) {
+                                    inCavity[y][x] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                int spanY = Math.max(1, maxY - minY);
+                int liquidStartY = minY + (int) (spanY * 0.30f); // Lower 70% fills with liquid
+                int flameEndY = minY + (int) (spanY * 0.38f);    // Upper 38% glows for torch
+
                 NativeImage nativeImg = new NativeImage(w, h, true);
                 for (int y = 0; y < h; y++) {
                     for (int x = 0; x < w; x++) {
                         if (isBlack[y][x]) {
-                            nativeImg.setColor(x, y, 0xFF0A0A0A); // ABGR black
-                        } else if (!outside[y][x]) {
-                            nativeImg.setColor(x, y, 0xFFE8ECEB); // ABGR off-white paper (#EBECE8)
+                            nativeImg.setColor(x, y, 0xFF0A0A0A); // ABGR black marker
+                        } else if (!outside[y][x] || inCavity[y][x]) {
+                            int fill = 0xFFE8ECEB; // Matte paper-white (#EBECE8)
+                            if (accent != null) {
+                                if (accent.topRegion() && y <= flameEndY) {
+                                    fill = accent.abgrColor();
+                                } else if (!accent.topRegion() && y >= liquidStartY) {
+                                    fill = accent.abgrColor();
+                                }
+                            }
+                            nativeImg.setColor(x, y, fill);
                         } else if (goldBorder && hasNeighborBlack(isBlack, x, y, w, h)) {
-                            nativeImg.setColor(x, y, 0xFF33D7FF); // ABGR gold outline for Masterpiece
+                            nativeImg.setColor(x, y, 0xFF33D7FF); // Gold Masterpiece outline
                         } else {
                             nativeImg.setColor(x, y, 0x00000000);
                         }
@@ -124,6 +197,13 @@ public class DoodleItemRenderer {
                 return null;
             }
         });
+    }
+
+    private static boolean hasBlackBelow(boolean[][] b, int x, int startY, int h) {
+        for (int y = startY + 1; y < h; y++) {
+            if (b[y][x]) return true;
+        }
+        return false;
     }
 
     private static boolean hasNeighborBlack(boolean[][] b, int x, int y, int w, int h) {

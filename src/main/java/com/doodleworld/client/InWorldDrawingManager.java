@@ -11,6 +11,8 @@ import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.item.ItemStack;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
@@ -23,12 +25,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class InWorldDrawingManager {
-    private static final float PLANE_HALF_SIZE = 3.5f; // Large invisible 7x7 block drawing space
-    private static final float STROKE_HALF_WIDTH = 0.014f; // Thin, crisp pencil line
+    private static final float PLANE_HALF_SIZE = 3.5f;
+    private static final float STROKE_HALF_WIDTH = 0.014f;
 
     private static boolean active = false;
     private static boolean worldMode = false;
     private static int pencilTier = 1;
+    private static boolean waitForRmbRelease = false;
 
     private static Vec3d planeOrigin = Vec3d.ZERO;
     private static Vec3d planeNormal = new Vec3d(0, 1, 0);
@@ -38,10 +41,28 @@ public class InWorldDrawingManager {
     private static final List<List<float[]>> strokes = new ArrayList<>();
     private static List<float[]> currentStroke = null;
 
+    public static boolean isActive() {
+        return active && !strokes.isEmpty();
+    }
+
     public static void clear() {
         active = false;
         strokes.clear();
         currentStroke = null;
+    }
+
+    public static void clear(MinecraftClient client) {
+        boolean hadSketch = active || !strokes.isEmpty();
+        clear();
+        if (client != null) {
+            if (client.options.useKey.isPressed()) {
+                waitForRmbRelease = true;
+            }
+            if (hadSketch && client.player != null) {
+                client.player.playSound(SoundEvents.BLOCK_WOOL_BREAK, 0.7f, 1.4f);
+                client.player.sendMessage(Text.literal("Набросок стёрт").formatted(Formatting.GRAY), true);
+            }
+        }
     }
 
     private static ItemStack getHeldPencil(MinecraftClient client) {
@@ -59,6 +80,16 @@ public class InWorldDrawingManager {
             return;
         }
 
+        boolean holdingRmb = client.options.useKey.isPressed();
+        if (!holdingRmb) {
+            waitForRmbRelease = false;
+            currentStroke = null;
+            return;
+        }
+        if (waitForRmbRelease) {
+            return;
+        }
+
         ItemStack pencilStack = getHeldPencil(client);
         if (pencilStack.isEmpty()) {
             currentStroke = null;
@@ -66,38 +97,32 @@ public class InWorldDrawingManager {
         }
 
         MagicPencilItem pencil = (MagicPencilItem) pencilStack.getItem();
-        boolean holdingRmb = client.options.useKey.isPressed();
-
-        if (holdingRmb) {
-            if (MagicPencilItem.getInk(pencilStack) <= 0 && !client.player.getAbilities().creativeMode) {
-                currentStroke = null;
-                return;
-            }
-
-            if (!active) {
-                anchorPlane(client, MagicPencilItem.isWorldMode(pencilStack), pencil.getTier(), tickDelta);
-            }
-
-            float[] uv = raycastPlaneUV(client, tickDelta);
-            if (uv != null) {
-                if (currentStroke == null) {
-                    currentStroke = new ArrayList<>();
-                    strokes.add(currentStroke);
-                }
-                if (currentStroke.isEmpty()) {
-                    currentStroke.add(uv);
-                    client.player.playSound(SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 0.2f, 1.85f);
-                } else {
-                    float[] last = currentStroke.get(currentStroke.size() - 1);
-                    float dx = uv[0] - last[0];
-                    float dy = uv[1] - last[1];
-                    if (dx * dx + dy * dy > 0.00006f) {
-                        currentStroke.add(uv);
-                    }
-                }
-            }
-        } else {
+        if (MagicPencilItem.getInk(pencilStack) <= 0 && !client.player.getAbilities().creativeMode) {
             currentStroke = null;
+            return;
+        }
+
+        if (!active) {
+            anchorPlane(client, MagicPencilItem.isWorldMode(pencilStack), pencil.getTier(), tickDelta);
+        }
+
+        float[] uv = raycastPlaneUV(client, tickDelta);
+        if (uv != null) {
+            if (currentStroke == null) {
+                currentStroke = new ArrayList<>();
+                strokes.add(currentStroke);
+            }
+            if (currentStroke.isEmpty()) {
+                currentStroke.add(uv);
+                client.player.playSound(SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 0.2f, 1.85f);
+            } else {
+                float[] last = currentStroke.get(currentStroke.size() - 1);
+                float dx = uv[0] - last[0];
+                float dy = uv[1] - last[1];
+                if (dx * dx + dy * dy > 0.00006f) {
+                    currentStroke.add(uv);
+                }
+            }
         }
     }
 
@@ -158,7 +183,6 @@ public class InWorldDrawingManager {
         if (!active || strokes.isEmpty()) return;
 
         try {
-            // Find tight bounding box of the player's actual strokes so any size drawing fills the 128x128 PNG cleanly
             float minU = Float.MAX_VALUE, maxU = -Float.MAX_VALUE;
             float minV = Float.MAX_VALUE, maxV = -Float.MAX_VALUE;
             int totalPts = 0;
@@ -179,7 +203,6 @@ public class InWorldDrawingManager {
             float centerU = (minU + maxU) * 0.5f;
             float centerV = (minV + maxV) * 0.5f;
             float span = Math.max(0.08f, Math.max(maxU - minU, maxV - minV));
-            // Keep aspect ratio with 14% padding
             float paddedSpan = span * 1.28f;
 
             int size = 128;
@@ -223,7 +246,7 @@ public class InWorldDrawingManager {
     }
 
     private static int mapCoord(float val, float center, float span, int size, boolean invert) {
-        float norm = (val - center) / span; // -0.5 .. +0.5
+        float norm = (val - center) / span;
         if (invert) norm = -norm;
         int p = Math.round((norm + 0.5f) * (size - 1));
         return Math.max(2, Math.min(size - 3, p));
@@ -247,7 +270,6 @@ public class InWorldDrawingManager {
         VertexConsumer vc = consumers.getBuffer(RenderLayer.getDebugQuads());
         MatrixStack.Entry entry = matrices.peek();
 
-        // Render each stroke as a smooth, continuous, thin connected ribbon (no disjointed chunks, no border box!)
         for (List<float[]> stroke : strokes) {
             int n = stroke.size();
             if (n < 2) continue;
@@ -292,12 +314,11 @@ public class InWorldDrawingManager {
                 Vec3d bR = rightPts[i + 1];
                 Vec3d bL = leftPts[i + 1];
 
-                // Front face
                 putVert(vc, entry, aL);
                 putVert(vc, entry, aR);
                 putVert(vc, entry, bR);
                 putVert(vc, entry, bL);
-                // Back face (double-sided)
+
                 putVert(vc, entry, bL);
                 putVert(vc, entry, bR);
                 putVert(vc, entry, aR);

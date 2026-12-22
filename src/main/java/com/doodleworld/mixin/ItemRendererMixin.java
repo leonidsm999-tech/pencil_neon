@@ -24,7 +24,7 @@ public class ItemRendererMixin {
                                              MatrixStack matrices, VertexConsumerProvider vertexConsumers,
                                              int light, int overlay, BakedModel model, CallbackInfo ci) {
         if (stack != null && stack.contains(ModComponents.DOODLE_DATA)) {
-            DoodleItemRenderer.renderDoodleItem(stack, renderMode, leftHanded, matrices, vertexConsumers, overlay);
+            DoodleItemRenderer.renderDoodleItem(stack, renderMode, leftHanded, matrices, vertexConsumers, overlay, model);
             ci.cancel();
         }
     }

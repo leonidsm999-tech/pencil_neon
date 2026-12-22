@@ -3,7 +3,9 @@
   "package": "com.doodleworld.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "RecipeManagerMixin"
+    "RecipeManagerMixin",
+    "ItemUsageMixin",
+    "BucketItemMixin"
   ],
   "client": [
     "ItemRendererMixin"

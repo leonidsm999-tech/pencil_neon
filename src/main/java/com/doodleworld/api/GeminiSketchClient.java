@@ -31,7 +31,7 @@ public class GeminiSketchClient {
     private static final String ITEM_PROMPT =
             "Identify this hand-drawn sketch as a Minecraft item. Return JSON only: " +
             "{\"t\":\"i\",\"id\":\"exact_minecraft_item_id\",\"q\":1..10,\"c\":\"short Russian reaction <=5 words\"}. " +
-            "Examples of id: iron_sword, iron_pickaxe, iron_axe, iron_shovel, bow, shield, apple, bread, torch, bucket, diamond, red_bed, oak_boat. " +
+            "Examples of id: iron_sword, iron_pickaxe, iron_axe, iron_shovel, bow, shield, apple, bread, torch, bucket, chest, furnace, crafting_table, red_bed, oak_boat, diamond. " +
             "If completely unrecognizable scribble, set q=0.";
 
     private static final String WORLD_PROMPT =
@@ -259,6 +259,11 @@ public class GeminiSketchClient {
             case "bed", "кровать" -> "red_bed";
             case "boat", "лодка" -> "oak_boat";
             case "door", "дверь" -> "oak_door";
+            case "chest", "сундук", "box", "коробка" -> "chest";
+            case "furnace", "печь", "печка" -> "furnace";
+            case "workbench", "верстак" -> "crafting_table";
+            case "bucket", "ведро" -> "bucket";
+            case "torch", "факел" -> "torch";
             case "food", "meat", "еда" -> "cooked_beef";
             case "wood", "log", "дерево" -> "oak_log";
             case "planks", "доски" -> "oak_planks";

@@ -43,6 +43,7 @@ public class ModItems {
                         entries.add(ModBlocks.DOODLE_BLOCK);
                         entries.add(ModBlocks.DOODLE_ROOF);
                         entries.add(ModBlocks.DOODLE_DOOR);
+                        entries.add(ModBlocks.DOODLE_GLASS);
                     })
                     .build()
     );
