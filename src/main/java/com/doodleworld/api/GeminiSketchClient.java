@@ -30,13 +30,13 @@ public class GeminiSketchClient {
 
     private static final String ITEM_PROMPT =
             "Identify this hand-drawn sketch as a Minecraft item. Return JSON only: " +
-            "{"t":"i","id":"exact_minecraft_item_id","q":1..10,"c":"short Russian reaction <=5 words"}. " +
+            "{\"t\":\"i\",\"id\":\"exact_minecraft_item_id\",\"q\":1..10,\"c\":\"short Russian reaction <=5 words\"}. " +
             "Examples of id: iron_sword, iron_pickaxe, iron_axe, iron_shovel, bow, shield, apple, bread, torch, bucket, diamond, red_bed, oak_boat. " +
             "If completely unrecognizable scribble, set q=0.";
 
     private static final String WORLD_PROMPT =
             "Identify this hand-drawn sketch as a Minecraft structure. Return JSON only: " +
-            "{"t":"s","d":"house|wall|bridge|tower|extrude","w":5..9,"h":4..7,"q":1..10,"c":"short Russian reaction <=5 words"}. " +
+            "{\"t\":\"s\",\"d\":\"house|wall|bridge|tower|extrude\",\"w\":5..9,\"h\":4..7,\"q\":1..10,\"c\":\"short Russian reaction <=5 words\"}. " +
             "Use d=house for any house/building with roof/door/windows, wall for wall/fence, bridge for bridge/road, tower for tall tower, extrude for other shapes.";
 
     public record TestResult(boolean success, long latencyMs, String message) {}
@@ -199,7 +199,6 @@ public class GeminiSketchClient {
                 .getAsJsonObject("content")
                 .getAsJsonArray("parts");
 
-        // Find the last non-thought text part (handles models that emit thought parts)
         String text = "";
         for (int i = parts.size() - 1; i >= 0; i--) {
             JsonObject p = parts.get(i).getAsJsonObject();
@@ -212,7 +211,6 @@ public class GeminiSketchClient {
             text = parts.get(0).getAsJsonObject().get("text").getAsString().trim();
         }
 
-        // Extract JSON object cleanly even if wrapped in markdown fences
         int start = text.indexOf('{');
         int end = text.lastIndexOf('}');
         if (start >= 0 && end > start) {
