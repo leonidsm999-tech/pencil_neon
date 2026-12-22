@@ -39,11 +39,11 @@ public class DoodleWorldMod implements ModInitializer {
                 pencil.set(ModComponents.PENCIL_INK, 50);
                 player.giveItemStack(pencil);
                 player.giveItemStack(new ItemStack(ModItems.ERASER));
-                player.sendMessage(Text.literal("[Мир-каракуля] Обычный крафт отключён! Нажми ПКМ карандашом, чтобы рисовать предметы и постройки.")
+                player.sendMessage(Text.literal("[Мир-каракуля] Зажми ПКМ карандашом, чтобы рисовать прямо на земле или в воздухе! [G] — материализовать, [X] — стереть набросок, [K] — настройки API.")
                         .formatted(Formatting.YELLOW), false);
             }
         });
 
-        LOGGER.info("DoodleWorld initialized!");
+        LOGGER.info("DoodleWorld v2 initialized!");
     }
 }

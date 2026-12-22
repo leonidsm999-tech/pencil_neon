@@ -1,5 +1,9 @@
 {
   "itemGroup.doodleworld": "DoodleWorld",
+  "category.doodleworld": "DoodleWorld",
+  "key.doodleworld.materialize": "Materialize Drawing",
+  "key.doodleworld.clear_sketch": "Clear Active Sketch",
+  "key.doodleworld.api_menu": "Gemini API Settings Menu",
   "item.doodleworld.basic_pencil": "Magic Pencil (Basic)",
   "item.doodleworld.graphite_pencil": "Graphite Pencil",
   "item.doodleworld.rainbow_pencil": "Rainbow Diamond Pencil",

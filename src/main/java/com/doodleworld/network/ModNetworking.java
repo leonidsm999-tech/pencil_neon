@@ -3,6 +3,7 @@ package com.doodleworld.network;
 import com.doodleworld.api.GeminiSketchClient;
 import com.doodleworld.api.SketchResult;
 import com.doodleworld.component.CustomDoodleData;
+import com.doodleworld.config.DoodleConfig;
 import com.doodleworld.entity.DoodleDragonEntity;
 import com.doodleworld.item.MagicPencilItem;
 import com.doodleworld.registry.ModComponents;
@@ -14,23 +15,28 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.enchantment.Enchantments;
+import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
 
 import java.util.Base64;
 
 public class ModNetworking {
     public static void registerPayloads() {
         PayloadTypeRegistry.playC2S().register(SubmitSketchPayload.ID, SubmitSketchPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(UpdateApiConfigPayload.ID, UpdateApiConfigPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(SketchFeedbackPayload.ID, SketchFeedbackPayload.CODEC);
     }
 
@@ -42,6 +48,20 @@ public class ModNetworking {
             GeminiSketchClient.analyzeSketchAsync(payload.pngBytes(), payload.worldMode()).thenAccept(result ->
                     server.execute(() -> handleSketchResult(player, payload, result))
             );
+        });
+
+        ServerPlayNetworking.registerGlobalReceiver(UpdateApiConfigPayload.ID, (payload, context) -> {
+            ServerPlayerEntity player = context.player();
+            context.server().execute(() -> {
+                if (player.hasPermissionLevel(2) || context.server().isSingleplayer()) {
+                    DoodleConfig.get().geminiApiKey = payload.apiKey().trim();
+                    DoodleConfig.get().model = payload.model().trim();
+                    DoodleConfig.save();
+                    GeminiSketchClient.clearCache();
+                    player.sendMessage(Text.literal("[Мир-каракуля] Настройки API обновлены (" + DoodleConfig.get().model + ")")
+                            .formatted(Formatting.GREEN), true);
+                }
+            });
         });
     }
 
@@ -61,32 +81,34 @@ public class ModNetworking {
         }
 
         DoodleRaidManager.recordSketchResult(player, res.quality());
+        ServerWorld sw = player.getServerWorld();
+        sw.spawnParticles(ParticleTypes.CLOUD, payload.spawnX(), payload.spawnY() + 0.3, payload.spawnZ(), 18, 0.4, 0.4, 0.4, 0.04);
 
         if (res.quality() <= 0) {
             ServerPlayNetworking.send(player, new SketchFeedbackPayload("Провал! " + res.comment(), 0));
             return;
         }
 
-        // Boss summon if player draws a dragon with Tier 3 Rainbow Pencil
         if (payload.pencilTier() >= 3 && res.id().contains("dragon")) {
-            DoodleDragonEntity dragon = new DoodleDragonEntity(ModEntities.DOODLE_DRAGON, player.getServerWorld());
-            dragon.refreshPositionAndAngles(player.getX(), player.getY() + 12, player.getZ() + 8, 0, 0);
-            player.getServerWorld().spawnEntity(dragon);
+            DoodleDragonEntity dragon = new DoodleDragonEntity(ModEntities.DOODLE_DRAGON, sw);
+            dragon.refreshPositionAndAngles(payload.spawnX(), payload.spawnY() + 10, payload.spawnZ(), 0, 0);
+            sw.spawnEntity(dragon);
             ServerPlayNetworking.send(player, new SketchFeedbackPayload("ТЫ НАРИСОВАЛ БОССА-ДРАКОНА!", 10));
             return;
         }
 
         if (payload.worldMode() || "s".equals(res.type())) {
-            DoodleStructureBuilder.build(player.getServerWorld(), player, res, payload.pngBytes());
-            player.getServerWorld().playSound(null, player.getBlockPos(), SoundEvents.BLOCK_WOOL_PLACE, SoundCategory.PLAYERS, 1.0f, 1.2f);
+            BlockPos targetPos = BlockPos.ofFloored(payload.spawnX(), payload.spawnY(), payload.spawnZ());
+            DoodleStructureBuilder.buildAt(sw, player, targetPos, res, payload.pngBytes());
+            sw.playSound(null, targetPos, SoundEvents.BLOCK_WOOL_PLACE, SoundCategory.PLAYERS, 1.0f, 1.2f);
         } else {
-            giveDrawnItem(player, payload, res);
+            spawnDrawnItemInWorld(sw, player, payload, res);
         }
 
         ServerPlayNetworking.send(player, new SketchFeedbackPayload(res.comment() + " [" + res.quality() + "/10]", res.quality()));
     }
 
-    private static void giveDrawnItem(ServerPlayerEntity player, SubmitSketchPayload payload, SketchResult res) {
+    private static void spawnDrawnItemInWorld(ServerWorld sw, ServerPlayerEntity player, SubmitSketchPayload payload, SketchResult res) {
         String idStr = tierGateItemId(res.id(), payload.pencilTier());
         Item item = Registries.ITEM.get(Identifier.of("minecraft", idStr));
         if (item == Items.AIR) item = Items.IRON_SWORD;
@@ -106,7 +128,7 @@ public class ModNetworking {
             }
         } else if (res.quality() >= 8) {
             stack.set(DataComponentTypes.CUSTOM_NAME, Text.literal("Шедевр!").formatted(Formatting.GOLD, Formatting.BOLD));
-            var enchReg = player.getServerWorld().getRegistryManager().get(RegistryKeys.ENCHANTMENT);
+            var enchReg = sw.getRegistryManager().get(RegistryKeys.ENCHANTMENT);
             enchReg.getEntry(Enchantments.UNBREAKING).ifPresent(e -> stack.addEnchantment(e, 2));
             if (idStr.contains("sword") || idStr.contains("axe")) {
                 enchReg.getEntry(Enchantments.SHARPNESS).ifPresent(e -> stack.addEnchantment(e, 2));
@@ -115,8 +137,13 @@ public class ModNetworking {
             }
         }
 
-        player.giveItemStack(stack);
-        player.getServerWorld().playSound(null, player.getBlockPos(), SoundEvents.ENTITY_ITEM_PICKUP, SoundCategory.PLAYERS, 0.8f, 1.3f);
+        // Pop the drawn item right off the ground/air where the player drew it!
+        ItemEntity dropped = new ItemEntity(sw, payload.spawnX(), payload.spawnY() + 0.35, payload.spawnZ(), stack);
+        dropped.setVelocity(0.0, 0.28, 0.0);
+        dropped.setPickupDelay(10);
+        sw.spawnEntity(dropped);
+        sw.playSound(null, BlockPos.ofFloored(payload.spawnX(), payload.spawnY(), payload.spawnZ()),
+                SoundEvents.ENTITY_ITEM_PICKUP, SoundCategory.PLAYERS, 0.9f, 1.35f);
     }
 
     private static String tierGateItemId(String id, int tier) {

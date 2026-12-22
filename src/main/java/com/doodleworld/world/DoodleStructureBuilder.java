@@ -20,6 +20,11 @@ public class DoodleStructureBuilder {
     public static void build(ServerWorld world, ServerPlayerEntity player, SketchResult res, byte[] pngBytes) {
         Direction facing = player.getHorizontalFacing();
         BlockPos origin = player.getBlockPos().offset(facing, 3);
+        buildAt(world, player, origin, res, pngBytes);
+    }
+
+    public static void buildAt(ServerWorld world, ServerPlayerEntity player, BlockPos origin, SketchResult res, byte[] pngBytes) {
+        Direction facing = player.getHorizontalFacing();
         Random rand = new Random();
 
         switch (res.structType()) {
@@ -38,13 +43,12 @@ public class DoodleStructureBuilder {
 
         for (int x = -half; x <= half; x++) {
             for (int z = -half; z <= half; z++) {
-                // Floor
                 world.setBlockState(center.add(x, -1, z), ModBlocks.DOODLE_BLOCK.getDefaultState());
                 boolean isEdge = Math.abs(x) == half || Math.abs(z) == half;
                 for (int y = 0; y < h; y++) {
                     BlockPos p = center.add(x, y, z);
                     if (isEdge) {
-                        if (q <= 3 && rand.nextFloat() < 0.18f) continue; // Low quality holes
+                        if (q <= 3 && rand.nextFloat() < 0.18f) continue;
                         world.setBlockState(p, ModBlocks.DOODLE_BLOCK.getDefaultState());
                     } else {
                         world.setBlockState(p, Blocks.AIR.getDefaultState());
@@ -53,7 +57,6 @@ public class DoodleStructureBuilder {
             }
         }
 
-        // Triangular pitched roof
         for (int layer = 0; layer <= half; layer++) {
             int span = half - layer;
             int shift = (q <= 3 && layer == half) ? 1 : 0;
@@ -64,7 +67,6 @@ public class DoodleStructureBuilder {
             }
         }
 
-        // Door facing player
         BlockPos doorPos = center.offset(facing.getOpposite(), half);
         world.setBlockState(doorPos, ModBlocks.DOODLE_DOOR.getDefaultState()
                 .with(DoorBlock.FACING, facing)
@@ -73,7 +75,6 @@ public class DoodleStructureBuilder {
                 .with(DoorBlock.FACING, facing)
                 .with(DoorBlock.HALF, DoubleBlockHalf.UPPER));
 
-        // Masterpiece interior bonus
         if (q >= 8) {
             world.setBlockState(center.add(0, 0, 0), Blocks.CHEST.getDefaultState());
             world.setBlockState(center.add(1, 0, 0), Blocks.TORCH.getDefaultState());

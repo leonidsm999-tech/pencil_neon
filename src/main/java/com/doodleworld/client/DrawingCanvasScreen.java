@@ -48,10 +48,14 @@ public class DrawingCanvasScreen extends Screen {
     }
 
     @Override
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        context.fill(0, 0, this.width, this.height, 0x66000000); // Crisp, no Gaussian blur
+    }
+
+    @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         this.renderBackground(context, mouseX, mouseY, delta);
 
-        // Paper border (#0A0A0A) and off-white fill (#EBECE8)
         context.fill(canvasX - 4, canvasY - 4, canvasX + DISPLAY_SIZE + 4, canvasY + DISPLAY_SIZE + 4, 0xFF0A0A0A);
         context.fill(canvasX, canvasY, canvasX + DISPLAY_SIZE, canvasY + DISPLAY_SIZE, 0xFFEBECE8);
 
@@ -123,7 +127,10 @@ public class DrawingCanvasScreen extends Screen {
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             ImageIO.write(img, "png", out);
-            ClientPlayNetworking.send(new SubmitSketchPayload(out.toByteArray(), worldMode, pencilTier));
+            double sx = client != null && client.player != null ? client.player.getX() : 0;
+            double sy = client != null && client.player != null ? client.player.getY() : 64;
+            double sz = client != null && client.player != null ? client.player.getZ() : 0;
+            ClientPlayNetworking.send(new SubmitSketchPayload(out.toByteArray(), worldMode, pencilTier, sx, sy, sz));
         } catch (Exception ignored) {
         }
         this.close();
@@ -131,6 +138,6 @@ public class DrawingCanvasScreen extends Screen {
 
     @Override
     public boolean shouldPause() {
-        return false; // Keep world live during combat!
+        return false;
     }
 }

@@ -17,11 +17,8 @@ import net.minecraft.util.TypedActionResult;
 import net.minecraft.world.World;
 
 import java.util.List;
-import java.util.function.BiConsumer;
 
 public class MagicPencilItem extends Item {
-    public static BiConsumer<Integer, Boolean> openCanvasHook = (tier, mode) -> {};
-
     private final int tier;
 
     public MagicPencilItem(Settings settings, int tier) {
@@ -78,12 +75,14 @@ public class MagicPencilItem extends Item {
             return TypedActionResult.success(stack, world.isClient);
         }
 
-        // Shift + Right-Click toggles Item / World mode
+        // Shift + Right-Click toggles Item (Ground) / World (Air) mode
         if (user.isSneaking()) {
             boolean newMode = !isWorldMode(stack);
             if (!world.isClient) {
                 stack.set(ModComponents.WORLD_MODE, newMode);
-                user.sendMessage(Text.literal(newMode ? "Режим карандаша: МИР / ПОСТРОЙКИ" : "Режим карандаша: ПРЕДМЕТЫ")
+                user.sendMessage(Text.literal(newMode
+                        ? "Режим карандаша: МИР / ПОСТРОЙКИ (рисуй в воздухе)"
+                        : "Режим карандаша: ПРЕДМЕТЫ (рисуй на земле)")
                         .formatted(newMode ? Formatting.AQUA : Formatting.YELLOW), true);
             }
             user.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.7f, newMode ? 1.3f : 0.9f);
@@ -92,16 +91,14 @@ public class MagicPencilItem extends Item {
 
         if (getInk(stack) <= 0 && !user.getAbilities().creativeMode) {
             if (!world.isClient) {
-                user.sendMessage(Text.literal("Грифель кончился! Заправь углём/чернилами (во второй руке или кликом в инвентаре).")
+                user.sendMessage(Text.literal("Грифель кончился! Заправь углём/чернилами.")
                         .formatted(Formatting.RED), true);
             }
             return TypedActionResult.fail(stack);
         }
 
-        if (world.isClient) {
-            openCanvasHook.accept(tier, isWorldMode(stack));
-        }
-        return TypedActionResult.success(stack, world.isClient);
+        // Drawing is handled continuously in-world by InWorldDrawingManager while RMB is held
+        return TypedActionResult.consume(stack);
     }
 
     @Override
@@ -141,7 +138,8 @@ public class MagicPencilItem extends Item {
     @Override
     public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
         tooltip.add(Text.literal("Грифель: " + getInk(stack) + " / " + getMaxInk()).formatted(Formatting.GRAY));
-        tooltip.add(Text.literal("Режим: " + (isWorldMode(stack) ? "Мир/Постройки" : "Предметы")).formatted(Formatting.AQUA));
-        tooltip.add(Text.literal("Shift+ПКМ — сменить режим").formatted(Formatting.DARK_GRAY));
+        tooltip.add(Text.literal("Режим: " + (isWorldMode(stack) ? "Мир (в воздухе)" : "Предметы (на земле)")).formatted(Formatting.AQUA));
+        tooltip.add(Text.literal("Зажми ПКМ — рисовать | [G] — создать | [X] — стереть").formatted(Formatting.DARK_GRAY));
+        tooltip.add(Text.literal("Shift+ПКМ — режим | [K] — меню API").formatted(Formatting.DARK_GRAY));
     }
 }

@@ -29,13 +29,77 @@ public class GeminiSketchClient {
     private static final String ULTRA_SHORT_PROMPT =
             "Sketch->JSON only. t=i(item)|s(struct)|e(entity), id=mc_id, q=0-10, c=max 5 words RU, d=house|wall|bridge|tower, w=3-9, h=3-7";
 
+    public record TestResult(boolean success, long latencyMs, String message) {}
+
     public static void init() {
-        httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
-                .build();
+        if (httpClient == null) {
+            httpClient = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(10))
+                    .build();
+        }
+    }
+
+    public static void clearCache() {
+        CACHE.clear();
+    }
+
+    public static CompletableFuture<TestResult> testConnectionAsync(String apiKey, String model) {
+        init();
+        return CompletableFuture.supplyAsync(() -> {
+            if (apiKey == null || apiKey.isBlank()) {
+                return new TestResult(false, 0, "Ключ пуст (будет работать оффлайн-режим)");
+            }
+            String cleanModel = (model == null || model.isBlank()) ? "gemini-2.5-flash-lite" : model.trim();
+            long start = System.currentTimeMillis();
+            try {
+                JsonObject root = new JsonObject();
+                JsonArray contents = new JsonArray();
+                JsonObject content = new JsonObject();
+                JsonArray parts = new JsonArray();
+                JsonObject textPart = new JsonObject();
+                textPart.addProperty("text", "OK");
+                parts.add(textPart);
+                content.add("parts", parts);
+                contents.add(content);
+                root.add("contents", contents);
+
+                JsonObject genConfig = new JsonObject();
+                genConfig.addProperty("maxOutputTokens", 5);
+                root.add("generationConfig", genConfig);
+
+                String url = "https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel + ":generateContent?key=" + apiKey.trim();
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(url))
+                        .timeout(Duration.ofSeconds(10))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(root.toString()))
+                        .build();
+
+                HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                long ms = System.currentTimeMillis() - start;
+                if (resp.statusCode() == 200) {
+                    return new TestResult(true, ms, "Подключено! (" + ms + " мс)");
+                } else {
+                    String err = "HTTP " + resp.statusCode();
+                    try {
+                        JsonObject j = JsonParser.parseString(resp.body()).getAsJsonObject();
+                        if (j.has("error") && j.getAsJsonObject("error").has("message")) {
+                            String m = j.getAsJsonObject("error").get("message").getAsString();
+                            err += ": " + (m.length() > 48 ? m.substring(0, 48) + "..." : m);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    return new TestResult(false, ms, err);
+                }
+            } catch (Exception e) {
+                long ms = System.currentTimeMillis() - start;
+                return new TestResult(false, ms, "Нет связи: " + e.getClass().getSimpleName());
+            }
+        });
     }
 
     public static CompletableFuture<SketchResult> analyzeSketchAsync(byte[] rawPng, boolean worldMode) {
+        init();
         return CompletableFuture.supplyAsync(() -> {
             try {
                 byte[] compactPng = downscaleTo64Grayscale(rawPng);
@@ -56,7 +120,8 @@ public class GeminiSketchClient {
                 JsonObject body = buildGeminiPayload(b64, ULTRA_SHORT_PROMPT + modeHint);
 
                 String model = DoodleConfig.get().model;
-                String url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey;
+                if (model == null || model.isBlank()) model = "gemini-2.5-flash-lite";
+                String url = "https://generativelanguage.googleapis.com/v1beta/models/" + model.trim() + ":generateContent?key=" + apiKey.trim();
 
                 HttpRequest req = HttpRequest.newBuilder()
                         .uri(URI.create(url))
@@ -145,7 +210,6 @@ public class GeminiSketchClient {
         g.drawImage(src, 0, 0, 64, 64, null);
         g.dispose();
 
-        // High contrast threshold (black/white) to reduce PNG entropy & API tokens
         for (int y = 0; y < 64; y++) {
             for (int x = 0; x < 64; x++) {
                 int lum = dst.getRGB(x, y) & 0xFF;
