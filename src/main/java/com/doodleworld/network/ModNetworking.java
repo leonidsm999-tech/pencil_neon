@@ -189,7 +189,7 @@ public class ModNetworking {
 
         if (payload.worldMode() || "s".equals(res.type())) {
             BlockPos targetPos = BlockPos.ofFloored(payload.spawnX(), payload.spawnY(), payload.spawnZ());
-            DoodleStructureBuilder.buildAt(sw, player, targetPos, res, payload.pngBytes(), payload.lookingDown());
+            DoodleStructureBuilder.buildAt(sw, player, targetPos, res, payload.pngBytes(), payload.lookingDown(), payload.faceOrdinal(), payload.drawnBlocksSpan());
             sw.playSound(null, targetPos, SoundEvents.BLOCK_WOOL_PLACE, SoundCategory.PLAYERS, 1.0f, 1.2f);
         } else {
             spawnDrawnItemInWorld(sw, player, payload, res, sketchB64);
@@ -235,11 +235,16 @@ public class ModNetworking {
 
     private static void spawnDrawnItemInWorld(ServerWorld sw, ServerPlayerEntity player, SubmitSketchPayload payload, SketchResult res, String sketchB64) {
         String idStr = tierGateItemId(res.id(), payload.pencilTier());
-        Identifier parsedId = Identifier.tryParse("minecraft:" + idStr);
-        Item item = parsedId != null ? Registries.ITEM.get(parsedId) : Items.AIR;
-        if (item == Items.AIR) item = Items.IRON_SWORD;
-
-        ItemStack stack = new ItemStack(item);
+        ItemStack stack;
+        if ("doodle_block".equals(idStr) || "block".equals(idStr)) {
+            stack = new ItemStack(ModBlocks.DOODLE_BLOCK.asItem(), 4);
+        } else {
+            Identifier parsedId = Identifier.tryParse("minecraft:" + idStr);
+            Item item = parsedId != null ? Registries.ITEM.get(parsedId) : Items.AIR;
+            if (item == Items.AIR) item = Items.IRON_SWORD;
+            stack = new ItemStack(item);
+        }
+        Item item = stack.getItem();
         String authorName = player.getName().getString();
         stack.set(ModComponents.DOODLE_DATA, new CustomDoodleData(sketchB64, res.quality(), res.comment(), idStr, authorName));
 

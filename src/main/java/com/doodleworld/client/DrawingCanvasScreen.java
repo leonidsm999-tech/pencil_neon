@@ -130,7 +130,7 @@ public class DrawingCanvasScreen extends Screen {
             double sx = client != null && client.player != null ? client.player.getX() : 0;
             double sy = client != null && client.player != null ? client.player.getY() : 64;
             double sz = client != null && client.player != null ? client.player.getZ() : 0;
-            ClientPlayNetworking.send(new SubmitSketchPayload(out.toByteArray(), worldMode, pencilTier, sx, sy, sz, -1, false));
+            ClientPlayNetworking.send(new SubmitSketchPayload(out.toByteArray(), worldMode, pencilTier, sx, sy, sz, -1, false, 3.0f));
         } catch (Exception ignored) {
         }
         this.close();

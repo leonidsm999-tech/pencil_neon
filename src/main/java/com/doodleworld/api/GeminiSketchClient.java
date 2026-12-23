@@ -33,7 +33,7 @@ public class GeminiSketchClient {
             "You are a strict, honest art critic judging a hand-drawn Minecraft sketch. Return valid JSON ONLY with integer q (0 to 10): " +
             "{\"t\":\"i\",\"id\":\"iron_sword\",\"q\":5,\"c\":\"Короткий комментарий на русском\"}. " +
             "GRADING (BE STRICT): q=0 total scribble; q=1..3 sloppy; q=4..6 normal sketch; q=7..8 neat detailed; q=9..10 rare masterpiece. " +
-            "Examples of id: iron_sword, iron_pickaxe, iron_axe, iron_shovel, bow, shield, apple, bread, torch, bucket, chest, furnace, crafting_table, anvil, barrel, enchanting_table, red_bed, oak_boat, compass, clock, ladder, diamond.";
+            "Examples of id: iron_sword, iron_pickaxe, iron_axe, iron_shovel, bow, shield, apple, bread, torch, bucket, chest, furnace, crafting_table, anvil, barrel, enchanting_table, red_bed, oak_boat, compass, clock, ladder, doodle_block (for a simple square/cube/block), diamond.";
 
     private static final String WORLD_PROMPT =
             "You are a strict, honest art critic judging a hand-drawn sketch to place in a Minecraft world. Return valid JSON ONLY with integer w, h, q: " +
@@ -41,7 +41,8 @@ public class GeminiSketchClient {
             "TYPE RULES: " +
             "1) t=\"f\" for a person, character, smiley face, pet, animal, golem, or friendly creature. " +
             "2) t=\"b\" for a single functional block to stick on a wall/floor: chest, furnace, crafting_table, barrel, anvil, enchanting_table, red_bed, torch (put id in \"id\"). " +
-            "3) t=\"s\" for structures, set \"d\" to one of: house, tower, bridge, castle, pyramid, arch, gazebo, stairs, well, tree, wall, fence, door_tunnel, ladder (two vertical rails with horizontal rungs), extrude. " +
+            "3) t=\"s\" for structures, set \"d\" to one of: block (a simple square/cube/block), house, tower, bridge, castle, pyramid, arch, gazebo, stairs, well, tree, wall, fence, door_tunnel, ladder, extrude. " +
+            "ORIENTATION RULE: vertical elongated path/lines/rails (taller than wide) = bridge; horizontal elongated rails with rungs (wider than tall) = ladder. " +
             "GRADING (BE STRICT): q=0 total scribble; q=1..3 simple/minimal; q=4..7 normal; q=8..10 detailed masterpiece.";
 
     public record TestResult(boolean success, long latencyMs, String message) {}
@@ -147,7 +148,8 @@ public class GeminiSketchClient {
 
                 HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
                 if (resp.statusCode() == 200) {
-                    SketchResult parsed = parseGeminiResponse(resp.body(), worldMode);
+                    float aspectRatio = computeAspectRatio(cleanPng);
+                    SketchResult parsed = parseGeminiResponse(resp.body(), worldMode, aspectRatio);
                     CACHE.put(hashKey, parsed);
                     return parsed;
                 } else {
@@ -197,7 +199,7 @@ public class GeminiSketchClient {
         return root;
     }
 
-    private static SketchResult parseGeminiResponse(String jsonBody, boolean worldMode) {
+    private static SketchResult parseGeminiResponse(String jsonBody, boolean worldMode, float aspectRatio) {
         JsonObject root = JsonParser.parseString(jsonBody).getAsJsonObject();
         JsonArray candidates = root.getAsJsonArray("candidates");
         if (candidates == null || candidates.isEmpty()) {
@@ -237,6 +239,14 @@ public class GeminiSketchClient {
         int h = Math.max(4, Math.min(15, safeInt(obj, "h", 6)));
 
         String structType = normalizeStructureType(rawD, rawId);
+        // Enforce user's orientation rule: vertical -> bridge, horizontal -> ladder!
+        if ("bridge".equals(structType) || "ladder".equals(structType)) {
+            if (aspectRatio < 0.88f) {
+                structType = "bridge";
+            } else if (aspectRatio > 1.12f) {
+                structType = "ladder";
+            }
+        }
         String itemId = normalizeItemId(rawId);
 
         String t;
@@ -294,6 +304,7 @@ public class GeminiSketchClient {
 
     private static String normalizeStructureType(String d, String id) {
         String s = (d + " " + id).toLowerCase(Locale.ROOT);
+        if (s.equals("block") || s.equals("cube") || s.equals("square") || s.contains("doodle_block") || s.contains("блок") || s.contains("куб") || s.contains("квадрат")) return "block";
         if (s.contains("ladder") || s.contains("лестниц") || s.contains("стремянк")) return "ladder";
         if (s.contains("stair") || s.contains("ступен")) return "stairs";
         if (s.contains("castle") || s.contains("fort") || s.contains("замок") || s.contains("крепост")) return "castle";
@@ -336,6 +347,7 @@ public class GeminiSketchClient {
             case "barrel", "бочка" -> "barrel";
             case "enchantment_table", "стол_чар" -> "enchanting_table";
             case "ladder", "лестница" -> "ladder";
+            case "block", "cube", "square", "блок", "куб", "квадрат" -> "doodle_block";
             case "bucket", "ведро" -> "bucket";
             case "torch", "факел" -> "torch";
             case "compass", "компас" -> "compass";
@@ -408,6 +420,27 @@ public class GeminiSketchClient {
         return Base64.getEncoder().encodeToString(md.digest(bits));
     }
 
+    private static float computeAspectRatio(byte[] png128) {
+        try {
+            BufferedImage img = ImageIO.read(new ByteArrayInputStream(png128));
+            int minX = 128, maxX = 0, minY = 128, maxY = 0;
+            for (int y = 0; y < 128; y++) {
+                for (int x = 0; x < 128; x++) {
+                    if ((img.getRGB(x, y) & 0xFF) < 128) {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+            if (maxX <= minX || maxY <= minY) return 1.0f;
+            return (float) (maxX - minX) / Math.max(1, maxY - minY);
+        } catch (Exception e) {
+            return 1.0f;
+        }
+    }
+
     private static SketchResult offlineHeuristic(byte[] png128, boolean worldMode) throws Exception {
         BufferedImage img = ImageIO.read(new ByteArrayInputStream(png128));
         int minX = 128, maxX = 0, minY = 128, maxY = 0, dark = 0;
@@ -431,9 +464,9 @@ public class GeminiSketchClient {
         int quality = Math.min(6, Math.max(3, dark / 350));
 
         if (worldMode) {
-            if (ratio > 1.9f) return new SketchResult("s", "bridge", quality, "Оффлайн: мост!", "bridge", 9, 3);
-            if (ratio < 0.45f) return new SketchResult("s", "ladder", quality, "Оффлайн: лестница!", "ladder", 3, 8);
-            if (ratio < 0.65f) return new SketchResult("s", "tower", quality, "Оффлайн: башня!", "tower", 5, 8);
+            if (ratio < 0.72f) return new SketchResult("s", "bridge", quality, "Оффлайн: мост!", "bridge", 9, 3);
+            if (ratio > 1.45f) return new SketchResult("s", "ladder", quality, "Оффлайн: лестница!", "ladder", 3, 8);
+            if (ratio >= 0.82f && ratio <= 1.22f && dark < 1600) return new SketchResult("s", "block", quality, "Оффлайн: бумажный блок!", "block", 1, 1);
             return new SketchResult("s", "extrude", quality, "Оффлайн: твоя фигура!", "extrude", 7, 7);
         } else {
             if (ratio < 0.6f) return new SketchResult("i", "iron_sword", quality, "Оффлайн: меч!", "extrude", 5, 4);

@@ -301,10 +301,11 @@ public class InWorldDrawingManager {
                 client.player.sendMessage(Text.literal("Оживляем рисунок...").formatted(Formatting.GRAY), true);
             }
 
+            float drawnBlocksSpan = span * PLANE_HALF_SIZE;
             ClientPlayNetworking.send(new SubmitSketchPayload(
                     out.toByteArray(), worldMode, pencilTier,
                     spawnCenter.x, spawnCenter.y, spawnCenter.z,
-                    anchoredFaceOrdinal, anchoredLookingDown
+                    anchoredFaceOrdinal, anchoredLookingDown, drawnBlocksSpan
             ));
         } catch (Exception ignored) {
             clear();

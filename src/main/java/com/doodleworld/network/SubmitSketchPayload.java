@@ -14,7 +14,8 @@ public record SubmitSketchPayload(
         double spawnY,
         double spawnZ,
         int faceOrdinal,
-        boolean lookingDown
+        boolean lookingDown,
+        float drawnBlocksSpan
 ) implements CustomPayload {
     public static final CustomPayload.Id<SubmitSketchPayload> ID =
             new CustomPayload.Id<>(Identifier.of(DoodleWorldMod.MOD_ID, "submit_sketch"));
@@ -30,7 +31,8 @@ public record SubmitSketchPayload(
             double z = buf.readDouble();
             int faceOrdinal = buf.readVarInt();
             boolean lookingDown = buf.readBoolean();
-            return new SubmitSketchPayload(png, worldMode, tier, x, y, z, faceOrdinal, lookingDown);
+            float drawnBlocksSpan = buf.readFloat();
+            return new SubmitSketchPayload(png, worldMode, tier, x, y, z, faceOrdinal, lookingDown, drawnBlocksSpan);
         }
 
         @Override
@@ -43,6 +45,7 @@ public record SubmitSketchPayload(
             buf.writeDouble(value.spawnZ());
             buf.writeVarInt(value.faceOrdinal());
             buf.writeBoolean(value.lookingDown());
+            buf.writeFloat(value.drawnBlocksSpan());
         }
     };
 

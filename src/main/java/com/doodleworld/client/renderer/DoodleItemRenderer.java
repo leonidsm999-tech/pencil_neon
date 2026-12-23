@@ -73,12 +73,27 @@ public class DoodleItemRenderer {
 
         matrices.push();
 
+        boolean isShield = stack.getItem() instanceof ShieldItem;
+        boolean blocking = isShield && player != null && player.isUsingItem() && player.getActiveItem() == stack;
         boolean isTool = isHandheldTool(stack.getItem());
         if (mode == ModelTransformationMode.GUI) {
             matrices.scale(0.95f, 0.95f, 0.95f);
         } else if (mode == ModelTransformationMode.FIRST_PERSON_RIGHT_HAND || mode == ModelTransformationMode.FIRST_PERSON_LEFT_HAND) {
-            if (isTool) {
-                float side = leftHanded ? -1.0f : 1.0f;
+            float side = leftHanded ? -1.0f : 1.0f;
+            if (isShield) {
+                if (blocking) {
+                    // Raised shield blocking pose across the view
+                    matrices.translate(-0.18f * side, 0.08f, -0.05f);
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * -14.0f));
+                    matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * 8.0f));
+                    matrices.scale(1.18f, 1.18f, 1.18f);
+                } else {
+                    // Resting shield pose at the side
+                    matrices.translate(0.06f * side, -0.08f, -0.04f);
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * -28.0f));
+                    matrices.scale(1.05f, 1.05f, 1.05f);
+                }
+            } else if (isTool) {
                 matrices.translate(0.05f * side, 0.12f, -0.05f);
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * -72.0f));
                 matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * 18.0f));
@@ -89,8 +104,20 @@ public class DoodleItemRenderer {
                 matrices.scale(0.75f, 0.75f, 0.75f);
             }
         } else if (mode == ModelTransformationMode.THIRD_PERSON_RIGHT_HAND || mode == ModelTransformationMode.THIRD_PERSON_LEFT_HAND) {
-            if (isTool) {
-                float side = leftHanded ? -1.0f : 1.0f;
+            float side = leftHanded ? -1.0f : 1.0f;
+            if (isShield) {
+                if (blocking) {
+                    // Held in front of torso when blocking
+                    matrices.translate(-0.12f * side, 0.06f, 0.14f);
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * -20.0f));
+                    matrices.scale(0.95f, 0.95f, 0.95f);
+                } else {
+                    // Mounted flat on the side of the forearm
+                    matrices.translate(0.11f * side, 0.02f, 0.04f);
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 86.0f));
+                    matrices.scale(0.90f, 0.90f, 0.90f);
+                }
+            } else if (isTool) {
                 matrices.translate(0.0f, 0.28f, 0.06f);
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 90.0f));
                 matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * -38.0f));
