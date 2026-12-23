@@ -15,6 +15,9 @@ import com.doodleworld.config.DoodleConfig;
 import com.doodleworld.entity.DoodleDragonEntity;
 import com.doodleworld.entity.DoodleFriendEntity;
 import com.doodleworld.entity.DoodleMobEntity;
+import com.doodleworld.entity.DoodlePlaneEntity;
+import com.doodleworld.world.CombatGestureHandler;
+import net.minecraft.util.math.Vec3d;
 import com.doodleworld.item.EraserItem;
 import com.doodleworld.item.MagicPencilItem;
 import com.doodleworld.registry.ModBlocks;
@@ -56,6 +59,8 @@ public class ModNetworking {
         PayloadTypeRegistry.playC2S().register(UpdateApiConfigPayload.ID, UpdateApiConfigPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(ToggleModePayload.ID, ToggleModePayload.CODEC);
         PayloadTypeRegistry.playC2S().register(EraseMobPayload.ID, EraseMobPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(CombatGesturePayload.ID, CombatGesturePayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(LightningFxPayload.ID, LightningFxPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(SketchFeedbackPayload.ID, SketchFeedbackPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(InkSplatPayload.ID, InkSplatPayload.CODEC);
     }
@@ -78,14 +83,21 @@ public class ModNetworking {
                     held = player.getOffHandStack();
                 }
                 if (held.getItem() instanceof MagicPencilItem) {
-                    boolean newMode = !MagicPencilItem.isWorldMode(held);
-                    held.set(ModComponents.WORLD_MODE, newMode);
-                    player.sendMessage(Text.literal(newMode
-                            ? "Режим карандаша: МИР / ПОСТРОЙКИ / ДРУЗЬЯ"
-                            : "Режим карандаша: ПРЕДМЕТЫ")
-                            .formatted(newMode ? Formatting.AQUA : Formatting.YELLOW), true);
+                    int nextMode = (MagicPencilItem.getMode(held) + 1) % 3;
+                    MagicPencilItem.setMode(held, nextMode);
+                    String msg = switch (nextMode) {
+                        case MagicPencilItem.MODE_WORLD -> "Режим карандаша: МИР / ПОСТРОЙКИ / ДРУЗЬЯ";
+                        case MagicPencilItem.MODE_COMBAT -> "Режим карандаша: БОЁВКА (быстрые жесты!)";
+                        default -> "Режим карандаша: ПРЕДМЕТЫ";
+                    };
+                    Formatting fmt = switch (nextMode) {
+                        case MagicPencilItem.MODE_WORLD -> Formatting.AQUA;
+                        case MagicPencilItem.MODE_COMBAT -> Formatting.RED;
+                        default -> Formatting.YELLOW;
+                    };
+                    player.sendMessage(Text.literal(msg).formatted(fmt), true);
                     player.getServerWorld().playSound(null, player.getBlockPos(),
-                            SoundEvents.UI_BUTTON_CLICK.value(), SoundCategory.PLAYERS, 0.7f, newMode ? 1.3f : 0.9f);
+                            SoundEvents.UI_BUTTON_CLICK.value(), SoundCategory.PLAYERS, 0.7f, 0.9f + nextMode * 0.25f);
                 }
             });
         });
@@ -105,6 +117,8 @@ public class ModNetworking {
                     mob.applyEraseTick(player, 4.0f, payload.upperHalf());
                 } else if (target instanceof DoodleDragonEntity dragon) {
                     dragon.applyEraseTick(player, 7.5f);
+                } else if (target instanceof DoodlePlaneEntity plane) {
+                    plane.applyEraseTick(player, 8.0f);
                 } else if (target instanceof DoodleFriendEntity friend) {
                     var crumbs = new BlockStateParticleEffect(ParticleTypes.FALLING_DUST, Blocks.WHITE_CONCRETE.getDefaultState());
                     sw.spawnParticles(crumbs, friend.getX(), friend.getBodyY(0.5), friend.getZ(), 8, 0.3, 0.4, 0.3, 0.03);
@@ -112,6 +126,11 @@ public class ModNetworking {
                     friend.damage(sw.getDamageSources().magic(), 5.0f);
                 }
             });
+        });
+
+        ServerPlayNetworking.registerGlobalReceiver(CombatGesturePayload.ID, (payload, context) -> {
+            ServerPlayerEntity player = context.player();
+            context.server().execute(() -> CombatGestureHandler.handle(player, payload));
         });
 
         ServerPlayNetworking.registerGlobalReceiver(UpdateApiConfigPayload.ID, (payload, context) -> {
@@ -302,6 +321,12 @@ public class ModNetworking {
 
         ClientPlayNetworking.registerGlobalReceiver(InkSplatPayload.ID, (payload, context) ->
                 context.client().execute(() -> DoodleWorldClient.triggerInkSplat(payload.durationTicks()))
+        );
+
+        ClientPlayNetworking.registerGlobalReceiver(LightningFxPayload.ID, (payload, context) ->
+                context.client().execute(() -> InWorldDrawingManager.addLightningFx(
+                        new Vec3d(payload.x1(), payload.y1(), payload.z1()),
+                        new Vec3d(payload.x2(), payload.y2(), payload.z2())))
         );
     }
 }

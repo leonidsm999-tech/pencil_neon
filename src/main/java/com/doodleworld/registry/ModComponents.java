@@ -37,7 +37,15 @@ public class ModComponents {
                     .build()
     );
 
+    public static final ComponentType<Integer> PENCIL_MODE = Registry.register(
+            Registries.DATA_COMPONENT_TYPE,
+            Identifier.of(DoodleWorldMod.MOD_ID, "pencil_mode"),
+            ComponentType.<Integer>builder()
+                    .codec(Codec.INT)
+                    .packetCodec(PacketCodecs.VAR_INT)
+                    .build()
+    );
+
     public static void register() {
-        // Static initialization registers components
     }
 }

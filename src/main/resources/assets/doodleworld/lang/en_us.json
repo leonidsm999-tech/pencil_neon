@@ -3,7 +3,7 @@
   "category.doodleworld": "DoodleWorld",
   "key.doodleworld.materialize": "Materialize Drawing",
   "key.doodleworld.clear_sketch": "Clear Active Sketch",
-  "key.doodleworld.toggle_mode": "Toggle Pencil Mode (Item/World)",
+  "key.doodleworld.toggle_mode": "Toggle Pencil Mode (Item/World/Combat)",
   "key.doodleworld.api_menu": "Gemini API Settings Menu",
   "item.doodleworld.basic_pencil": "Magic Pencil (Basic)",
   "item.doodleworld.graphite_pencil": "Graphite Pencil",
@@ -19,7 +19,11 @@
   "block.doodleworld.doodle_chest": "Doodle Chest",
   "block.doodleworld.doodle_furnace": "Doodle Furnace",
   "block.doodleworld.doodle_sticker": "Doodle Sticker",
+  "block.doodleworld.doodle_thin_wall": "Thin Paper Wall",
+  "block.doodleworld.doodle_ink": "Ink",
+  "block.doodleworld.doodle_grid_block": "Graph Paper Block",
   "entity.doodleworld.doodle_mob": "Doodle Mob",
   "entity.doodleworld.doodle_dragon": "Drawn Dragon",
-  "entity.doodleworld.doodle_friend": "Drawn Friend"
+  "entity.doodleworld.doodle_friend": "Drawn Friend",
+  "entity.doodleworld.doodle_plane": "Paper Airplane"
 }

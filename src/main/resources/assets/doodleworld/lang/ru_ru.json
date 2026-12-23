@@ -3,7 +3,7 @@
   "category.doodleworld": "Мир-каракуля (DoodleWorld)",
   "key.doodleworld.materialize": "Материализовать рисунок",
   "key.doodleworld.clear_sketch": "Стереть активный набросок",
-  "key.doodleworld.toggle_mode": "Переключить режим карандаша (Предмет/Мир)",
+  "key.doodleworld.toggle_mode": "Переключить режим карандаша (Предмет/Мир/Боёвка)",
   "key.doodleworld.api_menu": "Меню настроек Gemini API",
   "item.doodleworld.basic_pencil": "Волшебный карандаш (Базовый)",
   "item.doodleworld.graphite_pencil": "Графитовый карандаш",
@@ -19,7 +19,11 @@
   "block.doodleworld.doodle_chest": "Нарисованный сундук",
   "block.doodleworld.doodle_furnace": "Нарисованная печь",
   "block.doodleworld.doodle_sticker": "Нарисованная наклейка",
+  "block.doodleworld.doodle_thin_wall": "Тонкая бумажная стена",
+  "block.doodleworld.doodle_ink": "Чернила",
+  "block.doodleworld.doodle_grid_block": "Лист в клетку",
   "entity.doodleworld.doodle_mob": "Каракуля",
   "entity.doodleworld.doodle_dragon": "Нарисованный Дракон",
-  "entity.doodleworld.doodle_friend": "Нарисованный друг"
+  "entity.doodleworld.doodle_friend": "Нарисованный друг",
+  "entity.doodleworld.doodle_plane": "Бумажный самолётик"
 }

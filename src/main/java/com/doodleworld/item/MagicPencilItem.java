@@ -21,6 +21,10 @@ import net.minecraft.world.World;
 import java.util.List;
 
 public class MagicPencilItem extends Item {
+    public static final int MODE_ITEM = 0;
+    public static final int MODE_WORLD = 1;
+    public static final int MODE_COMBAT = 2;
+
     private final int tier;
 
     public MagicPencilItem(Settings settings, int tier) {
@@ -44,8 +48,25 @@ public class MagicPencilItem extends Item {
         return stack.getOrDefault(ModComponents.PENCIL_INK, 0);
     }
 
+    public static int getMode(ItemStack stack) {
+        if (stack.contains(ModComponents.PENCIL_MODE)) {
+            return Math.floorMod(stack.getOrDefault(ModComponents.PENCIL_MODE, MODE_ITEM), 3);
+        }
+        return stack.getOrDefault(ModComponents.WORLD_MODE, false) ? MODE_WORLD : MODE_ITEM;
+    }
+
+    public static void setMode(ItemStack stack, int mode) {
+        int m = Math.floorMod(mode, 3);
+        stack.set(ModComponents.PENCIL_MODE, m);
+        stack.set(ModComponents.WORLD_MODE, m == MODE_WORLD);
+    }
+
     public static boolean isWorldMode(ItemStack stack) {
-        return stack.getOrDefault(ModComponents.WORLD_MODE, false);
+        return getMode(stack) == MODE_WORLD;
+    }
+
+    public static boolean isCombatMode(ItemStack stack) {
+        return getMode(stack) == MODE_COMBAT;
     }
 
     public static int getFuelValue(ItemStack fuel, int tier) {
@@ -63,14 +84,13 @@ public class MagicPencilItem extends Item {
 
     @Override
     public UseAction getUseAction(ItemStack stack) {
-        return UseAction.NONE; // Keeps pencil completely steady while holding RMB
+        return UseAction.NONE;
     }
 
     @Override
     public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
         ItemStack stack = user.getStackInHand(hand);
 
-        // Recharge from offhand if holding fuel
         Hand otherHand = hand == Hand.MAIN_HAND ? Hand.OFF_HAND : Hand.MAIN_HAND;
         ItemStack offhand = user.getStackInHand(otherHand);
         int fuelVal = getFuelValue(offhand, tier);
@@ -95,7 +115,6 @@ public class MagicPencilItem extends Item {
             return TypedActionResult.fail(stack);
         }
 
-        // Start continuous steady holding without hand-bobbing
         user.setCurrentHand(hand);
         return TypedActionResult.consume(stack);
     }
@@ -136,9 +155,24 @@ public class MagicPencilItem extends Item {
 
     @Override
     public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
+        int m = getMode(stack);
+        String modeName = switch (m) {
+            case MODE_WORLD -> "Мир / Постройки / Друзья";
+            case MODE_COMBAT -> "БОЁВКА (быстрые жесты)";
+            default -> "Предметы";
+        };
+        Formatting modeColor = switch (m) {
+            case MODE_WORLD -> Formatting.AQUA;
+            case MODE_COMBAT -> Formatting.RED;
+            default -> Formatting.YELLOW;
+        };
         tooltip.add(Text.literal("Грифель: " + getInk(stack) + " / " + getMaxInk()).formatted(Formatting.GRAY));
-        tooltip.add(Text.literal("Режим: " + (isWorldMode(stack) ? "Мир (в воздухе)" : "Предметы (на земле)")).formatted(Formatting.AQUA));
-        tooltip.add(Text.literal("ПКМ — рисовать | [G] — создать | [X] — стереть").formatted(Formatting.DARK_GRAY));
-        tooltip.add(Text.literal("[R] — сменить режим | [K] — настройки API").formatted(Formatting.DARK_GRAY));
+        tooltip.add(Text.literal("Режим: " + modeName).formatted(modeColor));
+        tooltip.add(Text.literal("ПКМ — рисовать | [R] — сменить режим | [K] — API").formatted(Formatting.DARK_GRAY));
+        if (m == MODE_COMBAT) {
+            tooltip.add(Text.literal("Жесты: X (удар), O (клетка), Зигзаг (молния), Черта (щит), V (батут)").formatted(Formatting.GRAY));
+        } else {
+            tooltip.add(Text.literal("[G] — создать | [X] — стереть | Shift+Колёсико — дистанция").formatted(Formatting.DARK_GRAY));
+        }
     }
 }

@@ -10,7 +10,9 @@ import com.doodleworld.component.CustomDoodleData;
 import com.doodleworld.config.DoodleConfig;
 import com.doodleworld.network.ModNetworking;
 import com.doodleworld.registry.*;
+import com.doodleworld.world.DoodleEventManager;
 import com.doodleworld.world.DoodleRaidManager;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -67,6 +69,8 @@ public class DoodleWorldMod implements ModInitializer {
         flammables.add(ModBlocks.DOODLE_CHEST, 45, 80);
 
         ServerTickEvents.END_SERVER_TICK.register(DoodleRaidManager::onServerTick);
+        ServerTickEvents.END_SERVER_TICK.register(DoodleEventManager::onServerTick);
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> DoodleEventManager.registerCommands(dispatcher));
 
         // Track when a player places a drawn Boat or throws a drawn Splash Potion
         UseItemCallback.EVENT.register((player, world, hand) -> {

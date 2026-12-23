@@ -1,7 +1,13 @@
 package com.doodleworld.client;
 
 import com.doodleworld.item.MagicPencilItem;
+import com.doodleworld.network.CombatGesturePayload;
 import com.doodleworld.network.SubmitSketchPayload;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.projectile.ProjectileUtil;
+import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.util.math.Box;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.MinecraftClient;
@@ -33,6 +39,16 @@ public class InWorldDrawingManager {
     private static boolean processing = false;
     private static long processingStartMs = 0L;
     private static boolean worldMode = false;
+    private static boolean combatMode = false;
+    private static long lastCombatStrokeReleaseMs = 0L;
+    private static int combatTargetEntityId = -1;
+
+    private record LightningFx(Vec3d a, Vec3d b, long expireMs) {}
+    private static final List<LightningFx> LIGHTNING_FX = new ArrayList<>();
+
+    public static void addLightningFx(Vec3d a, Vec3d b) {
+        LIGHTNING_FX.add(new LightningFx(a, b, System.currentTimeMillis() + 550L));
+    }
     private static int pencilTier = 1;
     private static int anchoredFaceOrdinal = -1;
     private static boolean anchoredLookingDown = false;
@@ -126,7 +142,16 @@ public class InWorldDrawingManager {
         boolean holdingRmb = client.options.useKey.isPressed();
         if (!holdingRmb) {
             waitForRmbRelease = false;
-            currentStroke = null;
+            if (currentStroke != null) {
+                currentStroke = null;
+                if (combatMode && active && !strokes.isEmpty()) {
+                    lastCombatStrokeReleaseMs = System.currentTimeMillis();
+                    tryTriggerCombatGesture(client, false);
+                }
+            } else if (combatMode && active && !strokes.isEmpty() && lastCombatStrokeReleaseMs > 0L
+                    && System.currentTimeMillis() - lastCombatStrokeReleaseMs > 420L) {
+                tryTriggerCombatGesture(client, true);
+            }
             return;
         }
         if (waitForRmbRelease) {
@@ -146,7 +171,7 @@ public class InWorldDrawingManager {
         }
 
         if (!active) {
-            anchorPlane(client, MagicPencilItem.isWorldMode(pencilStack), pencil.getTier(), tickDelta);
+            anchorPlane(client, MagicPencilItem.getMode(pencilStack), pencil.getTier(), tickDelta);
         }
 
         float[] uv = raycastPlaneUV(client, tickDelta);
@@ -169,13 +194,33 @@ public class InWorldDrawingManager {
         }
     }
 
-    private static void anchorPlane(MinecraftClient client, boolean isWorldMode, int tier, float tickDelta) {
+    private static void anchorPlane(MinecraftClient client, int mode, int tier, float tickDelta) {
+        boolean isWorldMode = (mode == MagicPencilItem.MODE_WORLD);
+        boolean isCombat = (mode == MagicPencilItem.MODE_COMBAT);
         active = true;
         processing = false;
         worldMode = isWorldMode;
+        combatMode = isCombat;
         pencilTier = tier;
+        lastCombatStrokeReleaseMs = 0L;
+        combatTargetEntityId = -1;
         strokes.clear();
         currentStroke = null;
+
+        if (isCombat && client.player != null) {
+            Vec3d eye = client.player.getCameraPosVec(tickDelta);
+            Vec3d look = client.player.getRotationVec(tickDelta).normalize();
+            Box box = client.player.getBoundingBox().stretch(look.multiply(14.0)).expand(1.2);
+            EntityHitResult ehr = ProjectileUtil.raycast(client.player, eye, eye.add(look.multiply(14.0)), box,
+                    e -> e instanceof LivingEntity && e != client.player && e.isAlive(), 196.0);
+            if (ehr != null) combatTargetEntityId = ehr.getEntity().getId();
+            planeOrigin = eye.add(look.multiply(2.8));
+            planeNormal = look.multiply(-1).normalize();
+            Vec3d worldUp = Math.abs(planeNormal.y) > 0.95 ? new Vec3d(1, 0, 0) : new Vec3d(0, 1, 0);
+            planeRight = worldUp.crossProduct(planeNormal).normalize();
+            planeUp = planeNormal.crossProduct(planeRight).normalize();
+            return;
+        }
 
         Vec3d eye = client.player.getCameraPosVec(tickDelta);
         Vec3d look = client.player.getRotationVec(tickDelta).normalize();
@@ -312,6 +357,144 @@ public class InWorldDrawingManager {
         }
     }
 
+
+    private static void tryTriggerCombatGesture(MinecraftClient client, boolean timedOut) {
+        if (strokes.isEmpty()) return;
+
+        // 1) Two strokes -> Cross (X) if they intersect or form an X!
+        if (strokes.size() >= 2) {
+            sendCombatGesture(CombatGesturePayload.GESTURE_CROSS);
+            clear();
+            return;
+        }
+
+        List<float[]> s = strokes.get(0);
+        if (s.size() < 3) {
+            if (timedOut) clear();
+            return;
+        }
+
+        float minU = Float.MAX_VALUE, maxU = -Float.MAX_VALUE;
+        float minV = Float.MAX_VALUE, maxV = -Float.MAX_VALUE;
+        float pathLen = 0f;
+        for (int i = 0; i < s.size(); i++) {
+            float[] p = s.get(i);
+            if (p[0] < minU) minU = p[0];
+            if (p[0] > maxU) maxU = p[0];
+            if (p[1] < minV) minV = p[1];
+            if (p[1] > maxV) maxV = p[1];
+            if (i > 0) {
+                pathLen += (float) Math.hypot(p[0] - s.get(i - 1)[0], p[1] - s.get(i - 1)[1]);
+            }
+        }
+        float w = Math.max(0.001f, maxU - minU);
+        float h = Math.max(0.001f, maxV - minV);
+        float[] first = s.get(0);
+        float[] last = s.get(s.size() - 1);
+        float endDist = (float) Math.hypot(last[0] - first[0], last[1] - first[1]);
+        float diag = (float) Math.hypot(w, h);
+
+        // Count sharp horizontal/vertical direction reversals (for Zigzag & V-Spring)
+        int xTurns = 0, yTurns = 0;
+        int prevDx = 0, prevDy = 0;
+        for (int i = 2; i < s.size(); i += 2) {
+            float dx = s.get(i)[0] - s.get(i - 2)[0];
+            float dy = s.get(i)[1] - s.get(i - 2)[1];
+            int sx = Math.abs(dx) > 0.008f ? (dx > 0 ? 1 : -1) : 0;
+            int sy = Math.abs(dy) > 0.008f ? (dy > 0 ? 1 : -1) : 0;
+            if (sx != 0 && prevDx != 0 && sx != prevDx) xTurns++;
+            if (sy != 0 && prevDy != 0 && sy != prevDy) yTurns++;
+            if (sx != 0) prevDx = sx;
+            if (sy != 0) prevDy = sy;
+        }
+
+        // 2) Closed loop -> Circle (Paper Cage)
+        if (endDist < diag * 0.42f && pathLen > diag * 2.1f) {
+            sendCombatGesture(CombatGesturePayload.GESTURE_CIRCLE);
+            clear();
+            return;
+        }
+
+        // 3) Zigzag (2+ turns) -> Ink Lightning!
+        if (xTurns >= 2 || (xTurns + yTurns) >= 3) {
+            sendCombatGesture(CombatGesturePayload.GESTURE_ZIGZAG);
+            clear();
+            return;
+        }
+
+        // 4) V-shape / check mark (1 downward then upward turn) -> Spring Bounce!
+        if (yTurns == 1 && Math.abs(last[1] - first[1]) < h * 0.7f && client.player != null && (client.player.getPitch() > 25.0f || h > w * 0.45f)) {
+            sendCombatGesture(CombatGesturePayload.GESTURE_SPRING);
+            clear();
+            return;
+        }
+
+        // 5) Horizontal line -> Instant Thin Paper Shield Wall!
+        if (w > h * 2.0f) {
+            sendCombatGesture(CombatGesturePayload.GESTURE_WALL);
+            clear();
+            return;
+        }
+
+        // If diagonal single stroke: wait 420ms for player to draw 2nd stroke of Cross (X)!
+        if (!timedOut) {
+            return;
+        }
+        // Timed out on single stroke: fallback to Spring if looking down, else Wall
+        if (client.player != null && client.player.getPitch() > 38.0f) {
+            sendCombatGesture(CombatGesturePayload.GESTURE_SPRING);
+        } else {
+            sendCombatGesture(CombatGesturePayload.GESTURE_WALL);
+        }
+        clear();
+    }
+
+    private static void sendCombatGesture(int gestureId) {
+        float sumU = 0f, sumV = 0f;
+        int n = 0;
+        for (List<float[]> st : strokes) {
+            for (float[] p : st) { sumU += p[0]; sumV += p[1]; n++; }
+        }
+        Vec3d center = n > 0 ? uvToWorld(sumU / n, sumV / n) : planeOrigin;
+        ClientPlayNetworking.send(new CombatGesturePayload(gestureId, center.x, center.y, center.z, combatTargetEntityId));
+    }
+
+    private static void renderLightningBolts(WorldRenderContext ctx, Vec3d cam) {
+        if (LIGHTNING_FX.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        LIGHTNING_FX.removeIf(fx -> now > fx.expireMs());
+        if (LIGHTNING_FX.isEmpty()) return;
+
+        MatrixStack matrices = ctx.matrixStack();
+        VertexConsumerProvider consumers = ctx.consumers();
+        matrices.push();
+        matrices.translate(-cam.x, -cam.y, -cam.z);
+        VertexConsumer vc = consumers.getBuffer(RenderLayer.getDebugQuads());
+        MatrixStack.Entry e = matrices.peek();
+
+        for (LightningFx fx : LIGHTNING_FX) {
+            Vec3d diff = fx.b().subtract(fx.a());
+            int segs = 10;
+            Vec3d prev = fx.a();
+            for (int i = 1; i <= segs; i++) {
+                double t = (double) i / segs;
+                Vec3d cur = fx.a().add(diff.multiply(t));
+                if (i < segs) {
+                    double zig = ((i % 2 == 0) ? 0.35 : -0.35);
+                    cur = cur.add(0, zig, zig * 0.5);
+                }
+                Vec3d up = new Vec3d(0, 0.09, 0);
+                // Crisp black-and-white ink lightning ribbon
+                vc.vertex(e, (float) prev.x, (float) (prev.y - up.y), (float) prev.z).color(15, 15, 15, 255);
+                vc.vertex(e, (float) prev.x, (float) (prev.y + up.y), (float) prev.z).color(240, 240, 235, 255);
+                vc.vertex(e, (float) cur.x,  (float) (cur.y + up.y),  (float) cur.z).color(240, 240, 235, 255);
+                vc.vertex(e, (float) cur.x,  (float) (cur.y - up.y),  (float) cur.z).color(15, 15, 15, 255);
+                prev = cur;
+            }
+        }
+        matrices.pop();
+    }
+
     private static int mapCoord(float val, float center, float span, int size, boolean invert) {
         float norm = (val - center) / span;
         if (invert) norm = -norm;
@@ -357,6 +540,7 @@ public class InWorldDrawingManager {
             matrices.pop();
         }
 
+        renderLightningBolts(ctx, cam);
         if (!active || strokes.isEmpty()) return;
 
         matrices.push();

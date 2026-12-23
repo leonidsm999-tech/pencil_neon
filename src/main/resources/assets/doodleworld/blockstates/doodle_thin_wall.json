@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "doodleworld:block/doodle_thin_wall" },
+    "facing=south": { "model": "doodleworld:block/doodle_thin_wall", "y": 180 },
+    "facing=east":  { "model": "doodleworld:block/doodle_thin_wall", "y": 90 },
+    "facing=west":  { "model": "doodleworld:block/doodle_thin_wall", "y": 270 }
+  }
+}

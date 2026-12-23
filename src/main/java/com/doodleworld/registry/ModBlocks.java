@@ -66,6 +66,27 @@ public class ModBlocks {
                     .nonOpaque()
                     .noCollision()));
 
+    public static final Block DOODLE_THIN_WALL = registerBlock("doodle_thin_wall",
+            new DoodleThinWallBlock(AbstractBlock.Settings.create()
+                    .strength(0.4f, 6.0f)
+                    .sounds(BlockSoundGroup.WOOL)
+                    .nonOpaque()
+                    .luminance(s -> 4)));
+
+    public static final Block DOODLE_INK = registerBlock("doodle_ink",
+            new DoodleInkBlock(AbstractBlock.Settings.create()
+                    .strength(0.2f)
+                    .sounds(BlockSoundGroup.SLIME)
+                    .nonOpaque()
+                    .noCollision()
+                    .replaceable()));
+
+    public static final Block DOODLE_GRID_BLOCK = registerBlock("doodle_grid_block",
+            new Block(AbstractBlock.Settings.create()
+                    .strength(1.0f, 2.0f)
+                    .sounds(BlockSoundGroup.WOOL)
+                    .luminance(s -> 5)));
+
     public static final BlockEntityType<DoodleChestBlockEntity> DOODLE_CHEST_BE = Registry.register(
             Registries.BLOCK_ENTITY_TYPE,
             Identifier.of(DoodleWorldMod.MOD_ID, "doodle_chest"),
@@ -93,7 +114,8 @@ public class ModBlocks {
     public static boolean isDoodleBlock(Block block) {
         return block == DOODLE_BLOCK || block == DOODLE_ROOF || block == DOODLE_DOOR
                 || block == DOODLE_GLASS || block == DOODLE_FENCE
-                || block == DOODLE_CHEST || block == DOODLE_FURNACE || block == DOODLE_STICKER;
+                || block == DOODLE_CHEST || block == DOODLE_FURNACE || block == DOODLE_STICKER
+                || block == DOODLE_THIN_WALL || block == DOODLE_INK || block == DOODLE_GRID_BLOCK;
     }
 
     public static void register() {

@@ -7,6 +7,7 @@ import com.doodleworld.component.CustomDoodleData;
 import com.doodleworld.entity.DoodleDragonEntity;
 import com.doodleworld.entity.DoodleFriendEntity;
 import com.doodleworld.entity.DoodleMobEntity;
+import com.doodleworld.entity.DoodlePlaneEntity;
 import com.doodleworld.item.EraserItem;
 import com.doodleworld.network.EraseMobPayload;
 import com.doodleworld.network.ModNetworking;
@@ -145,6 +146,7 @@ public class DoodleWorldClient implements ClientModInitializer {
         EntityRendererRegistry.register(ModEntities.DOODLE_MOB, DoodleMobRenderer::new);
         EntityRendererRegistry.register(ModEntities.DOODLE_DRAGON, DoodleDragonRenderer::new);
         EntityRendererRegistry.register(ModEntities.DOODLE_FRIEND, DoodleFriendRenderer::new);
+        EntityRendererRegistry.register(ModEntities.DOODLE_PLANE, DoodlePlaneRenderer::new);
         BlockEntityRendererFactories.register(ModBlocks.DOODLE_CHEST_BE, DoodleChestBlockEntityRenderer::new);
         BlockEntityRendererFactories.register(ModBlocks.DOODLE_FURNACE_BE, DoodleFurnaceBlockEntityRenderer::new);
         BlockEntityRendererFactories.register(ModBlocks.DOODLE_STICKER_BE, DoodleStickerBlockEntityRenderer::new);
@@ -193,7 +195,7 @@ public class DoodleWorldClient implements ClientModInitializer {
         Box searchBox = client.player.getBoundingBox().stretch(look.multiply(range)).expand(1.5);
 
         EntityHitResult hit = ProjectileUtil.raycast(client.player, start, end, searchBox,
-                e -> e instanceof DoodleMobEntity || e instanceof DoodleDragonEntity || e instanceof DoodleFriendEntity,
+                e -> e instanceof DoodleMobEntity || e instanceof DoodleDragonEntity || e instanceof DoodleFriendEntity || e instanceof DoodlePlaneEntity,
                 range * range);
 
         if (hit != null) {
