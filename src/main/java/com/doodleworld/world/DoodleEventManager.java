@@ -1,13 +1,17 @@
 package com.doodleworld.world;
 
+import com.doodleworld.block.DoodleInkBlock;
 import com.doodleworld.block.DoodleStickerBlockEntity;
+import com.doodleworld.block.DoodleThinWallBlock;
 import com.doodleworld.entity.DoodleMobEntity;
 import com.doodleworld.entity.DoodlePlaneEntity;
+import com.doodleworld.network.EventVisualPayload;
 import com.doodleworld.registry.ModBlocks;
 import com.doodleworld.registry.ModEntities;
 import com.doodleworld.registry.ModItems;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.FallingBlockEntity;
@@ -17,6 +21,7 @@ import net.minecraft.entity.boss.ServerBossBar;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.particle.BlockStateParticleEffect;
+import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.CommandManager;
@@ -28,19 +33,21 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.Heightmap;
+import org.joml.Vector3f;
 
 import java.util.*;
 
 public class DoodleEventManager {
     public enum EventType {
-        EDITOR_ERASER("editor_eraser", "Правки редактора (Гигантский ластик!)", 400, BossBar.Color.WHITE),
-        DRAFT_REVOLT("draft_revolt", "Бунт черновика!", 700, BossBar.Color.PURPLE),
+        EDITOR_ERASER("editor_eraser", "Правки редактора (Гигантский ластик!)", 360, BossBar.Color.WHITE),
+        DRAFT_REVOLT("draft_revolt", "Бунт черновика!", 600, BossBar.Color.PURPLE),
         GIANT_PENCIL("giant_pencil", "Гигантский карандаш с неба!", 500, BossBar.Color.YELLOW),
         INK_FLOOD("ink_flood", "Заливка из Paint (Чернильный потоп!)", 560, BossBar.Color.BLUE),
         SCISSORS("scissors", "Ножницы (Вырезание куска мира!)", 260, BossBar.Color.RED),
-        SHREDDER("shredder", "Шредер (Бумагорезка!)", 400, BossBar.Color.RED),
+        SHREDDER("shredder", "Шредер (Бумагорезка!)", 420, BossBar.Color.RED),
         PAPER_PLANES("paper_planes", "Налёт бумажных самолётиков!", 480, BossBar.Color.WHITE),
         PAGE_FLIP("page_flip", "Переворот страницы!", 640, BossBar.Color.GREEN);
 
@@ -60,23 +67,31 @@ public class DoodleEventManager {
     private static final ServerBossBar EVENT_BAR = new ServerBossBar(
             Text.literal(""), BossBar.Color.WHITE, BossBar.Style.PROGRESS
     );
+    private static final DustParticleEffect WHITE_DOT = new DustParticleEffect(new Vector3f(0.98f, 0.98f, 0.98f), 1.4f);
 
     private static EventType activeEvent = null;
     private static int eventTicksLeft = 0;
     private static int eventTicksElapsed = 0;
-    private static int cooldownTicks = 20 * 60 * 6; // First random event after 6 minutes
+    private static int cooldownTicks = 20 * 60 * 6;
 
-    // Per-event state
     private static ServerWorld activeWorld = null;
     private static BlockPos eventAnchor = BlockPos.ORIGIN;
-    private static final List<BlockPos> inkBlocksPlaced = new ArrayList<>();
+    private static final Set<BlockPos> inkBlocksPlaced = new LinkedHashSet<>();
     private static final Map<BlockPos, BlockState> pageFlipOriginals = new LinkedHashMap<>();
     private static final List<BlockPos> pageFlipStructures = new ArrayList<>();
+    private static final List<FallingBlockEntity> levitatingBlocks = new ArrayList<>();
     private static boolean scissorsCutDone = false;
     private static int shredderStripeIndex = 0;
+    private static Vec3d giantPencilPos = Vec3d.ZERO;
 
     static {
         EVENT_BAR.setVisible(false);
+    }
+
+    public static void registerInkBlock(BlockPos pos) {
+        if (activeEvent == EventType.INK_FLOOD) {
+            inkBlocksPlaced.add(pos.toImmutable());
+        }
     }
 
     public static void registerCommands(CommandDispatcher<ServerCommandSource> dispatcher) {
@@ -126,7 +141,7 @@ public class DoodleEventManager {
 
         if (activeEvent == null) {
             if (--cooldownTicks <= 0) {
-                cooldownTicks = 20 * 60 * 7; // Every 7 minutes
+                cooldownTicks = 20 * 60 * 7;
                 ServerPlayerEntity target = players.get(server.getOverworld().random.nextInt(players.size()));
                 EventType[] vals = EventType.values();
                 startEvent(target.getServerWorld(), target, vals[target.getRandom().nextInt(vals.length)]);
@@ -134,7 +149,6 @@ public class DoodleEventManager {
             return;
         }
 
-        // Sync boss bar players
         for (ServerPlayerEntity p : players) {
             if (!EVENT_BAR.getPlayers().contains(p)) EVENT_BAR.addPlayer(p);
         }
@@ -160,6 +174,13 @@ public class DoodleEventManager {
         return players.isEmpty() ? null : players.get(0);
     }
 
+    private static void broadcastVisual(ServerWorld sw, int kind, double x, double y, double z, float progress, float scale) {
+        EventVisualPayload pkt = new EventVisualPayload(kind, x, y, z, progress, scale);
+        for (ServerPlayerEntity p : sw.getPlayers()) {
+            ServerPlayNetworking.send(p, pkt);
+        }
+    }
+
     public static void startEvent(ServerWorld world, ServerPlayerEntity player, EventType type) {
         if (activeEvent != null) stopActiveEvent(world.getServer());
 
@@ -170,9 +191,11 @@ public class DoodleEventManager {
         eventTicksElapsed = 0;
         scissorsCutDone = false;
         shredderStripeIndex = 0;
+        giantPencilPos = player.getPos().add(4, 0, 4);
         inkBlocksPlaced.clear();
         pageFlipOriginals.clear();
         pageFlipStructures.clear();
+        levitatingBlocks.clear();
 
         EVENT_BAR.setName(Text.literal("✎ ИВЕНТ: " + type.title).formatted(Formatting.BOLD));
         EVENT_BAR.setColor(type.color);
@@ -188,13 +211,17 @@ public class DoodleEventManager {
     public static void stopActiveEvent(MinecraftServer server) {
         if (activeEvent == null) return;
 
-        // Clean up temporary Ink Flood blocks and drop Living Lead on the floor!
+        if (activeWorld != null) {
+            broadcastVisual(activeWorld, EventVisualPayload.NONE, 0, 0, 0, 0, 1);
+        }
+
+        // Clean up flowing Ink Flood blocks and leave Living Lead behind
         if (activeEvent == EventType.INK_FLOOD && activeWorld != null) {
             int dropped = 0;
             for (BlockPos p : inkBlocksPlaced) {
                 if (activeWorld.getBlockState(p).isOf(ModBlocks.DOODLE_INK)) {
                     activeWorld.setBlockState(p, Blocks.AIR.getDefaultState());
-                    if (dropped < 6 && activeWorld.random.nextFloat() < 0.04f) {
+                    if (dropped < 6 && activeWorld.random.nextFloat() < 0.03f) {
                         activeWorld.spawnEntity(new ItemEntity(activeWorld, p.getX() + 0.5, p.getY() + 0.5, p.getZ() + 0.5,
                                 new ItemStack(ModItems.LIVING_LEAD, 1)));
                         dropped++;
@@ -204,8 +231,12 @@ public class DoodleEventManager {
             inkBlocksPlaced.clear();
         }
 
-        // Restore original terrain after Page Flip!
+        // Restore Page Flip terrain & release levitating blocks
         if (activeEvent == EventType.PAGE_FLIP && activeWorld != null) {
+            for (FallingBlockEntity fb : levitatingBlocks) {
+                if (fb.isAlive()) fb.discard();
+            }
+            levitatingBlocks.clear();
             for (BlockPos p : pageFlipStructures) {
                 if (ModBlocks.isDoodleBlock(activeWorld.getBlockState(p).getBlock())) {
                     activeWorld.setBlockState(p, Blocks.AIR.getDefaultState());
@@ -242,47 +273,55 @@ public class DoodleEventManager {
         }
     }
 
-    // 1. EDITOR'S ERASER: Giant eraser swath sweeps across the terrain, erasing top blocks & dropping loot crumbs!
+    // 1. EDITOR'S ERASER: Giant 3D textured eraser sweeps across, erasing 21 blocks wide & 5-6 blocks deep (NO iron/lead drops!)
     private static void tickEditorEraser(ServerWorld sw, ServerPlayerEntity player) {
-        if (eventTicksElapsed % 5 != 0) return;
         double progress = (double) eventTicksElapsed / activeEvent.durationTicks;
-        int sweepX = eventAnchor.getX() - 14 + (int) (progress * 28.0);
+        double sweepX = eventAnchor.getX() - 18.0 + progress * 36.0;
+        int sx = (int) Math.round(sweepX);
+        int centerTopY = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, sx, eventAnchor.getZ());
+
+        // Render giant 3D textured eraser on clients!
+        broadcastVisual(sw, EventVisualPayload.GIANT_ERASER, sweepX, centerTopY, eventAnchor.getZ(), (float) progress, 1.0f);
+
+        if (eventTicksElapsed % 4 != 0) return;
         var crumbs = new BlockStateParticleEffect(ParticleTypes.FALLING_DUST, Blocks.WHITE_CONCRETE.getDefaultState());
 
-        for (int dz = -4; dz <= 4; dz++) {
+        for (int dz = -10; dz <= 10; dz++) {
             int z = eventAnchor.getZ() + dz;
-            int topY = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, sweepX, z) - 1;
-            BlockPos p = new BlockPos(sweepX, topY, z);
-            sw.spawnParticles(crumbs, p.getX() + 0.5, p.getY() + 1.5, p.getZ() + 0.5, 4, 0.3, 0.6, 0.3, 0.02);
-
-            if (isSafeToModify(sw, p) && sw.random.nextFloat() < 0.65f) {
-                sw.removeBlock(p, false);
-                if (sw.random.nextFloat() < 0.035f) {
-                    ItemStack loot = sw.random.nextBoolean() ? new ItemStack(ModItems.LIVING_LEAD) : new ItemStack(Items.IRON_INGOT);
-                    sw.spawnEntity(new ItemEntity(sw, p.getX() + 0.5, p.getY() + 0.8, p.getZ() + 0.5, loot));
+            int topY = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, sx, z) - 1;
+            if (dz % 2 == 0) {
+                sw.spawnParticles(crumbs, sx + 0.5, topY + 1.8, z + 0.5, 4, 0.4, 0.7, 0.4, 0.03);
+            }
+            // Erase 5-6 blocks deep cleanly without dropping random loot!
+            for (int depth = 0; depth < 6; depth++) {
+                BlockPos p = new BlockPos(sx, topY - depth, z);
+                if (isSafeToModify(sw, p)) {
+                    sw.setBlockState(p, Blocks.AIR.getDefaultState());
                 }
             }
         }
-        sw.playSound(null, new BlockPos(sweepX, player.getBlockY(), eventAnchor.getZ()),
-                SoundEvents.BLOCK_WOOL_BREAK, SoundCategory.AMBIENT, 0.6f, 0.7f);
+        sw.playSound(null, new BlockPos(sx, centerTopY, eventAnchor.getZ()),
+                SoundEvents.BLOCK_WOOL_BREAK, SoundCategory.AMBIENT, 0.8f, 0.65f);
     }
 
-    // 2. DRAFT REVOLT: Sticker chests sneeze items + doodle mobs draw wall mazes around the player!
+    // 2. DRAFT REVOLT (Reworked!): Placed doodle blocks pop to life as mobs, sticker chests sneeze,
+    //    and rebel mobs leave behind temporary thin paper walls!
     private static void tickDraftRevolt(ServerWorld sw, ServerPlayerEntity player) {
-        if (eventTicksElapsed % 60 == 10) {
-            // Nearby sticker chests sneeze out 1 random item!
+        // Sticker chests sneeze 1 item upward with message
+        if (eventTicksElapsed % 80 == 15) {
             BlockPos center = player.getBlockPos();
-            for (BlockPos p : BlockPos.iterateOutwards(center, 10, 4, 10)) {
+            for (BlockPos p : BlockPos.iterateOutwards(center, 12, 5, 12)) {
                 if (sw.getBlockEntity(p) instanceof DoodleStickerBlockEntity sticker && sticker.isStorageType()) {
                     for (int slot = 0; slot < sticker.size(); slot++) {
                         ItemStack st = sticker.getStack(slot);
                         if (!st.isEmpty()) {
                             ItemStack popped = st.split(1);
                             sticker.markDirty();
-                            ItemEntity ie = new ItemEntity(sw, p.getX() + 0.5, p.getY() + 0.6, p.getZ() + 0.5, popped);
-                            ie.setVelocity((sw.random.nextDouble() - 0.5) * 0.3, 0.35, (sw.random.nextDouble() - 0.5) * 0.3);
+                            ItemEntity ie = new ItemEntity(sw, p.getX() + 0.5, p.getY() + 0.7, p.getZ() + 0.5, popped);
+                            ie.setVelocity((sw.random.nextDouble() - 0.5) * 0.28, 0.4, (sw.random.nextDouble() - 0.5) * 0.28);
                             sw.spawnEntity(ie);
-                            sw.playSound(null, p, SoundEvents.ENTITY_PANDA_SNEEZE, SoundCategory.BLOCKS, 0.8f, 1.4f);
+                            sw.playSound(null, p, SoundEvents.ENTITY_PANDA_SNEEZE, SoundCategory.BLOCKS, 0.9f, 1.35f);
+                            player.sendMessage(Text.literal("Нарисованный сундук чихнул предметом!").formatted(Formatting.LIGHT_PURPLE), true);
                             break;
                         }
                     }
@@ -290,172 +329,211 @@ public class DoodleEventManager {
             }
         }
 
-        if (eventTicksElapsed % 70 == 20) {
-            // Spawn a doodle mob and draw a random paper maze wall near the player
-            BlockPos p = player.getBlockPos().add(sw.random.nextInt(9) - 4, 0, sw.random.nextInt(9) - 4);
-            boolean alongX = sw.random.nextBoolean();
-            for (int i = -2; i <= 2; i++) {
-                for (int y = 0; y <= 2; y++) {
-                    BlockPos wp = alongX ? p.add(i, y, 0) : p.add(0, y, i);
-                    if (sw.getBlockState(wp).isAir() && wp.getSquaredDistance(player.getBlockPos()) > 4.0) {
-                        sw.setBlockState(wp, ModBlocks.DOODLE_BLOCK.getDefaultState());
-                    }
+        // Nearby placed doodle blocks come alive as rebellious doodle mobs!
+        if (eventTicksElapsed % 90 == 30) {
+            BlockPos center = player.getBlockPos();
+            boolean animatedBlock = false;
+            for (int attempt = 0; attempt < 20; attempt++) {
+                BlockPos p = center.add(sw.random.nextInt(17) - 8, sw.random.nextInt(7) - 2, sw.random.nextInt(17) - 8);
+                if (sw.getBlockState(p).isOf(ModBlocks.DOODLE_BLOCK)) {
+                    sw.removeBlock(p, false);
+                    sw.spawnParticles(ParticleTypes.CLOUD, p.getX() + 0.5, p.getY() + 0.5, p.getZ() + 0.5, 12, 0.3, 0.3, 0.3, 0.04);
+                    Vec3d safe = SafeSpawnHelper.findSafeSpawnPos(sw, p.getX() + 0.5, p.getZ() + 0.5, p.getY());
+                    DoodleMobEntity mob = new DoodleMobEntity(ModEntities.DOODLE_MOB, sw);
+                    mob.setVariant(sw.random.nextInt(3));
+                    mob.refreshPositionAndAngles(safe.x, safe.y, safe.z, 0, 0);
+                    sw.spawnEntity(mob);
+                    animatedBlock = true;
+                    break;
                 }
             }
-            if (eventTicksElapsed % 140 == 20) {
+            if (!animatedBlock) {
+                double ang = sw.random.nextDouble() * Math.PI * 2;
+                Vec3d safe = SafeSpawnHelper.findSafeSpawnPos(sw, player.getX() + Math.cos(ang) * 9, player.getZ() + Math.sin(ang) * 9, player.getBlockY());
                 DoodleMobEntity mob = new DoodleMobEntity(ModEntities.DOODLE_MOB, sw);
                 mob.setVariant(sw.random.nextInt(3));
-                mob.refreshPositionAndAngles(p.getX() + 0.5, player.getY() + 1, p.getZ() + 0.5, 0, 0);
+                mob.refreshPositionAndAngles(safe.x, safe.y, safe.z, 0, 0);
                 sw.spawnEntity(mob);
             }
         }
-    }
 
-    // 3. GIANT PENCIL FROM THE SKY: Draws walls in real time, drops falling blocks, ends with mini-boss!
-    private static void tickGiantPencil(ServerWorld sw, ServerPlayerEntity player) {
-        if (eventTicksElapsed % 18 == 0) {
-            BlockPos target = player.getBlockPos().add(sw.random.nextInt(13) - 6, 0, sw.random.nextInt(13) - 6);
-            int topY = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, target.getX(), target.getZ());
-            // Draw a paper pillar/wall segment
-            for (int y = 0; y < 3; y++) {
-                BlockPos wp = new BlockPos(target.getX(), topY + y, target.getZ());
-                if (sw.getBlockState(wp).isAir()) {
-                    sw.setBlockState(wp, ModBlocks.DOODLE_BLOCK.getDefaultState());
+        // Rebel mobs drop temporary thin paper shield walls (5 sec) near the player instead of permanent ugly walls!
+        if (eventTicksElapsed % 65 == 45) {
+            Direction dir = player.getHorizontalFacing();
+            Direction side = dir.rotateYClockwise();
+            BlockPos ahead = player.getBlockPos().offset(dir, 3);
+            var wallState = ModBlocks.DOODLE_THIN_WALL.getDefaultState().with(DoodleThinWallBlock.FACING, dir.getOpposite());
+            for (int s = -1; s <= 1; s++) {
+                for (int y = 0; y <= 1; y++) {
+                    CombatGestureHandler.placeTempBlock(sw, ahead.offset(side, s).up(y), wallState, 100);
                 }
             }
-            sw.spawnParticles(ParticleTypes.SQUID_INK, target.getX() + 0.5, topY + 3.5, target.getZ() + 0.5, 12, 0.4, 0.8, 0.4, 0.04);
-            sw.playSound(null, target, SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundCategory.HOSTILE, 0.9f, 0.7f);
+            sw.playSound(null, ahead, SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundCategory.HOSTILE, 0.8f, 1.3f);
+        }
+    }
+
+    // 3. GIANT PENCIL: Visible 3D giant pencil in the sky drawing walls, dropping anvils, spawning NEW Sketch Boss (Variant 3)!
+    private static void tickGiantPencil(ServerWorld sw, ServerPlayerEntity player) {
+        // Move the giant pencil tip smoothly around the player
+        double angle = eventTicksElapsed * 0.06;
+        double tx = player.getX() + Math.cos(angle) * 6.5;
+        double tz = player.getZ() + Math.sin(angle) * 6.5;
+        int ty = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(tx), (int) Math.floor(tz));
+        giantPencilPos = new Vec3d(tx, ty, tz);
+
+        broadcastVisual(sw, EventVisualPayload.GIANT_PENCIL, tx, ty, tz, (float) eventTicksElapsed / activeEvent.durationTicks, 1.0f);
+
+        if (eventTicksElapsed % 16 == 0) {
+            BlockPos bp = BlockPos.ofFloored(tx, ty, tz);
+            for (int y = 0; y < 3; y++) {
+                if (sw.getBlockState(bp.up(y)).isAir()) {
+                    sw.setBlockState(bp.up(y), ModBlocks.DOODLE_BLOCK.getDefaultState());
+                }
+            }
+            sw.spawnParticles(ParticleTypes.SQUID_INK, tx, ty + 2.5, tz, 10, 0.4, 0.6, 0.4, 0.04);
+            sw.playSound(null, bp, SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundCategory.HOSTILE, 0.9f, 0.75f);
         }
 
-        if (eventTicksElapsed % 45 == 0) {
-            // Drop a falling anvil from the sky near the player!
+        if (eventTicksElapsed % 50 == 0) {
             BlockPos drop = player.getBlockPos().add(sw.random.nextInt(9) - 4, 14, sw.random.nextInt(9) - 4);
             FallingBlockEntity.spawnFromBlock(sw, drop, Blocks.ANVIL.getDefaultState());
         }
 
         if (eventTicksLeft == 40) {
-            // Finale: Giant Pencil sketches a tough Doodle Double mini-boss!
+            // Spawn the unique Variant 3 Sketch Boss safely on the surface!
+            Vec3d safe = SafeSpawnHelper.findSafeSpawnPos(sw, tx, tz, ty);
             DoodleMobEntity boss = new DoodleMobEntity(ModEntities.DOODLE_MOB, sw);
-            boss.setVariant(0);
+            boss.setVariant(3); // New custom Sketch Boss model & stats!
             boss.setCustomName(Text.literal("Главный Черновик").formatted(Formatting.RED, Formatting.BOLD));
             boss.setCustomNameVisible(true);
-            boss.refreshPositionAndAngles(player.getX() + 5, player.getY() + 1, player.getZ() + 5, 0, 0);
+            boss.refreshPositionAndAngles(safe.x, safe.y, safe.z, 0, 0);
             sw.spawnEntity(boss);
-            player.sendMessage(Text.literal("Гигантский карандаш дорисовал мини-босса!").formatted(Formatting.RED), true);
+            player.sendMessage(Text.literal("Гигантский карандаш нарисовал босса: Главный Черновик!").formatted(Formatting.RED, Formatting.BOLD), true);
         }
     }
 
-    // 4. INK FLOOD (Paint Bucket Fill): Expanding dark ink wave floods low-lying ground!
+    // 4. INK FLOOD: Drops ink sources that physically FLOW downhill & spread like real water!
     private static void tickInkFlood(ServerWorld sw, ServerPlayerEntity player) {
-        if (eventTicksElapsed % 15 == 0 && eventTicksElapsed < 300) {
-            int radius = Math.min(12, 2 + eventTicksElapsed / 25);
-            int baseY = eventAnchor.getY();
-            for (int dx = -radius; dx <= radius; dx++) {
-                for (int dz = -radius; dz <= radius; dz++) {
-                    if (dx * dx + dz * dz > radius * radius) continue;
-                    if (sw.random.nextFloat() > 0.25f) continue;
-                    int x = eventAnchor.getX() + dx;
-                    int z = eventAnchor.getZ() + dz;
-                    int y = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z);
-                    if (y <= baseY + 1) {
-                        BlockPos p = new BlockPos(x, y, z);
-                        if (sw.getBlockState(p).isAir()) {
-                            sw.setBlockState(p, ModBlocks.DOODLE_INK.getDefaultState());
-                            inkBlocksPlaced.add(p);
-                        }
-                    }
-                }
+        if (eventTicksElapsed == 1 || (eventTicksElapsed % 50 == 0 && eventTicksElapsed < 260)) {
+            int ox = eventAnchor.getX() + (eventTicksElapsed == 1 ? 0 : sw.random.nextInt(13) - 6);
+            int oz = eventAnchor.getZ() + (eventTicksElapsed == 1 ? 0 : sw.random.nextInt(13) - 6);
+            int oy = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, ox, oz);
+            BlockPos src = new BlockPos(ox, oy, oz);
+            if (sw.getBlockState(src).isAir() || sw.getBlockState(src).isReplaceable()) {
+                sw.setBlockState(src, ModBlocks.DOODLE_INK.getDefaultState().with(DoodleInkBlock.LEVEL, 0));
+                inkBlocksPlaced.add(src);
+                sw.playSound(null, src, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.AMBIENT, 1.2f, 0.7f);
             }
         }
-        if (eventTicksElapsed % 100 == 40) {
+        if (eventTicksElapsed % 110 == 40) {
+            Vec3d safe = SafeSpawnHelper.findSafeSpawnPos(sw,
+                    eventAnchor.getX() + sw.random.nextInt(12) - 6,
+                    eventAnchor.getZ() + sw.random.nextInt(12) - 6,
+                    eventAnchor.getY());
             DoodleMobEntity mob = new DoodleMobEntity(ModEntities.DOODLE_MOB, sw);
             mob.setVariant(1 + sw.random.nextInt(2));
-            mob.refreshPositionAndAngles(eventAnchor.getX() + sw.random.nextInt(10) - 5, eventAnchor.getY() + 1,
-                    eventAnchor.getZ() + sw.random.nextInt(10) - 5, 0, 0);
+            mob.refreshPositionAndAngles(safe.x, safe.y, safe.z, 0, 0);
             sw.spawnEntity(mob);
         }
     }
 
-    // 5. SCISSORS: Dotted outline for 3 seconds -> cuts out 7x7 island & lifts it into the sky with loot!
+    // 5. SCISSORS: 13x13 WHITE dotted outline -> cuts ALL THE WAY to bottom of world & lifts island!
     private static void tickScissors(ServerWorld sw, ServerPlayerEntity player) {
         BlockPos c = eventAnchor;
-        if (!scissorsCutDone && eventTicksElapsed < 60) {
-            if (eventTicksElapsed % 6 == 0) {
-                // Dotted black outline particles around 7x7 square
-                for (int i = -3; i <= 3; i++) {
-                    sw.spawnParticles(ParticleTypes.SQUID_INK, c.getX() + i + 0.5, c.getY() + 0.3, c.getZ() - 3.5, 2, 0.05, 0.1, 0.05, 0.0);
-                    sw.spawnParticles(ParticleTypes.SQUID_INK, c.getX() + i + 0.5, c.getY() + 0.3, c.getZ() + 3.5, 2, 0.05, 0.1, 0.05, 0.0);
-                    sw.spawnParticles(ParticleTypes.SQUID_INK, c.getX() - 3.5, c.getY() + 0.3, c.getZ() + i + 0.5, 2, 0.05, 0.1, 0.05, 0.0);
-                    sw.spawnParticles(ParticleTypes.SQUID_INK, c.getX() + 3.5, c.getY() + 0.3, c.getZ() + i + 0.5, 2, 0.05, 0.1, 0.05, 0.0);
+        int half = 6; // 13x13 area!
+        if (!scissorsCutDone && eventTicksElapsed < 70) {
+            broadcastVisual(sw, EventVisualPayload.SCISSORS_BOX, c.getX() + 0.5, c.getY(), c.getZ() + 0.5,
+                    eventTicksElapsed / 70.0f, half);
+            if (eventTicksElapsed % 8 == 0) {
+                for (int i = -half; i <= half; i += 2) {
+                    sw.spawnParticles(WHITE_DOT, c.getX() + i + 0.5, c.getY() + 0.3, c.getZ() - half - 0.5, 1, 0, 0, 0, 0);
+                    sw.spawnParticles(WHITE_DOT, c.getX() + i + 0.5, c.getY() + 0.3, c.getZ() + half + 0.5, 1, 0, 0, 0, 0);
+                    sw.spawnParticles(WHITE_DOT, c.getX() - half - 0.5, c.getY() + 0.3, c.getZ() + i + 0.5, 1, 0, 0, 0, 0);
+                    sw.spawnParticles(WHITE_DOT, c.getX() + half + 0.5, c.getY() + 0.3, c.getZ() + i + 0.5, 1, 0, 0, 0, 0);
                 }
-                sw.playSound(null, c, SoundEvents.ENTITY_SHEEP_SHEAR, SoundCategory.AMBIENT, 1.0f, 0.8f);
+                sw.playSound(null, c, SoundEvents.ENTITY_SHEEP_SHEAR, SoundCategory.AMBIENT, 1.1f, 0.8f);
             }
             return;
         }
 
         if (!scissorsCutDone) {
             scissorsCutDone = true;
-            int liftY = 9;
-            for (int dx = -3; dx <= 3; dx++) {
-                for (int dz = -3; dz <= 3; dz++) {
-                    for (int dy = -2; dy <= 0; dy++) {
-                        BlockPos src = c.add(dx, dy, dz);
+            broadcastVisual(sw, EventVisualPayload.NONE, 0, 0, 0, 0, 1);
+            int liftY = 10;
+            int minY = sw.getBottomY() + 1;
+
+            for (int dx = -half; dx <= half; dx++) {
+                for (int dz = -half; dz <= half; dz++) {
+                    int topY = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, c.getX() + dx, c.getZ() + dz) - 1;
+                    // Copy top 6 layers up into the floating island
+                    for (int dy = -5; dy <= 0; dy++) {
+                        BlockPos src = new BlockPos(c.getX() + dx, topY + dy, c.getZ() + dz);
                         BlockPos dst = src.up(liftY);
                         if (isSafeToModify(sw, src)) {
                             BlockState st = sw.getBlockState(src);
-                            boolean isBorder = Math.abs(dx) == 3 || Math.abs(dz) == 3;
+                            boolean isBorder = Math.abs(dx) == half || Math.abs(dz) == half;
                             sw.setBlockState(dst, isBorder ? ModBlocks.DOODLE_BLOCK.getDefaultState() : st);
-                            sw.removeBlock(src, false);
                         }
                     }
-                    // Carve chasm below
-                    for (int dy = -5; dy <= -3; dy++) {
-                        BlockPos pit = c.add(dx, dy, dz);
-                        if (isSafeToModify(sw, pit)) sw.removeBlock(pit, false);
+                    // Cut ALL THE WAY DOWN to the bottom of the world!
+                    for (int y = topY; y >= minY; y--) {
+                        BlockPos pit = new BlockPos(c.getX() + dx, y, c.getZ() + dz);
+                        if (isSafeToModify(sw, pit)) {
+                            sw.setBlockState(pit, Blocks.AIR.getDefaultState());
+                        }
                     }
                 }
             }
-            // Spawn rare loot on the lifted floating island!
-            BlockPos lootPos = c.up(liftY + 1);
+            int centerTop = c.getY() + liftY;
+            BlockPos lootPos = new BlockPos(c.getX(), centerTop + 1, c.getZ());
             sw.setBlockState(lootPos, ModBlocks.DOODLE_CHEST.getDefaultState());
             sw.spawnEntity(new ItemEntity(sw, lootPos.getX() + 0.5, lootPos.getY() + 1.2, lootPos.getZ() + 0.5,
-                    new ItemStack(Items.DIAMOND, 3)));
+                    new ItemStack(Items.DIAMOND, 4)));
             sw.spawnEntity(new ItemEntity(sw, lootPos.getX() + 0.5, lootPos.getY() + 1.2, lootPos.getZ() + 0.5,
-                    new ItemStack(ModItems.LIVING_LEAD, 3)));
-            sw.playSound(null, c, SoundEvents.ENTITY_SHEEP_SHEAR, SoundCategory.AMBIENT, 1.6f, 0.5f);
+                    new ItemStack(ModItems.LIVING_LEAD, 4)));
+            sw.playSound(null, c, SoundEvents.ENTITY_SHEEP_SHEAR, SoundCategory.AMBIENT, 1.8f, 0.5f);
         }
     }
 
-    // 6. SHREDDER: Slices 5 parallel trenches across the terrain!
+    // 6. SHREDDER: 5 parallel WHITE dotted lines that slice ALL THE WAY to the bottom of the world!
     private static void tickShredder(ServerWorld sw, ServerPlayerEntity player) {
         if (shredderStripeIndex >= 5) return;
-        int phaseTick = eventTicksElapsed % 70;
-        int stripeOffset = (shredderStripeIndex - 2) * 3;
+        int phaseTick = eventTicksElapsed % 75;
+        int stripeOffset = (shredderStripeIndex - 2) * 4;
         int x = eventAnchor.getX() + stripeOffset;
+        int halfLen = 14; // 29 blocks long!
 
-        if (phaseTick < 40) {
-            if (phaseTick % 5 == 0) {
-                for (int dz = -9; dz <= 9; dz++) {
+        if (phaseTick < 45) {
+            broadcastVisual(sw, EventVisualPayload.SHREDDER_LINE, x + 0.5, eventAnchor.getY(), eventAnchor.getZ() + 0.5,
+                    phaseTick / 45.0f, halfLen);
+            if (phaseTick % 6 == 0) {
+                for (int dz = -halfLen; dz <= halfLen; dz += 3) {
                     int y = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, eventAnchor.getZ() + dz);
-                    sw.spawnParticles(ParticleTypes.SQUID_INK, x + 0.5, y + 0.3, eventAnchor.getZ() + dz + 0.5, 2, 0.05, 0.1, 0.05, 0.0);
+                    sw.spawnParticles(WHITE_DOT, x + 0.5, y + 0.3, eventAnchor.getZ() + dz + 0.5, 1, 0, 0, 0, 0);
                 }
             }
-        } else if (phaseTick == 40) {
-            for (int dz = -9; dz <= 9; dz++) {
+        } else if (phaseTick == 45) {
+            int minY = sw.getBottomY() + 1;
+            for (int dz = -halfLen; dz <= halfLen; dz++) {
                 int z = eventAnchor.getZ() + dz;
                 int topY = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
-                for (int d = 0; d < 5; d++) {
-                    BlockPos p = new BlockPos(x, topY - d, z);
-                    if (isSafeToModify(sw, p)) sw.removeBlock(p, false);
+                for (int y = topY; y >= minY; y--) {
+                    BlockPos p = new BlockPos(x, y, z);
+                    if (isSafeToModify(sw, p)) {
+                        sw.setBlockState(p, Blocks.AIR.getDefaultState());
+                    }
                 }
             }
             sw.playSound(null, new BlockPos(x, player.getBlockY(), eventAnchor.getZ()),
-                    SoundEvents.ENTITY_SHEEP_SHEAR, SoundCategory.AMBIENT, 1.3f, 0.6f);
+                    SoundEvents.ENTITY_SHEEP_SHEAR, SoundCategory.AMBIENT, 1.5f, 0.55f);
             shredderStripeIndex++;
+            if (shredderStripeIndex >= 5) {
+                broadcastVisual(sw, EventVisualPayload.NONE, 0, 0, 0, 0, 1);
+            }
         }
     }
 
-    // 7. PAPER PLANES RAID: Swooping giant 3-block paper airplanes!
+    // 7. PAPER PLANES RAID
     private static void tickPaperPlanes(ServerWorld sw, ServerPlayerEntity player) {
         if (eventTicksElapsed % 55 == 10) {
             double angle = sw.random.nextDouble() * Math.PI * 2;
@@ -472,12 +550,27 @@ public class DoodleEventManager {
         }
     }
 
-    // 8. PAGE FLIP: Sweeping white wave turns ground into graph paper + spawns "other artist's sketches"!
+    // 8. PAGE FLIP: Huge 48x48 scale + real curving 3D notebook page animation + LEVITATING blocks!
     private static void tickPageFlip(ServerWorld sw, ServerPlayerEntity player) {
-        if (eventTicksElapsed == 1) {
-            for (int dx = -12; dx <= 12; dx++) {
-                for (int dz = -12; dz <= 12; dz++) {
-                    if (dx * dx + dz * dz > 144) continue;
+        int radius = 24; // 48x48 massive scale!
+
+        // First 45 ticks: giant white page sweeps & flips across the sky!
+        if (eventTicksElapsed <= 45) {
+            broadcastVisual(sw, EventVisualPayload.PAGE_FLIP, eventAnchor.getX(), eventAnchor.getY() + 2, eventAnchor.getZ(),
+                    eventTicksElapsed / 45.0f, radius);
+        } else if (eventTicksLeft <= 45) {
+            // Last 45 ticks: page flips back!
+            broadcastVisual(sw, EventVisualPayload.PAGE_FLIP, eventAnchor.getX(), eventAnchor.getY() + 2, eventAnchor.getZ(),
+                    eventTicksLeft / 45.0f, radius);
+        } else if (eventTicksElapsed == 46) {
+            broadcastVisual(sw, EventVisualPayload.NONE, 0, 0, 0, 0, 1);
+        }
+
+        // At tick 22 (mid-flip), transform terrain to graph paper + spawn sketches + lift levitating blocks!
+        if (eventTicksElapsed == 22) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (dx * dx + dz * dz > radius * radius) continue;
                     int x = eventAnchor.getX() + dx;
                     int z = eventAnchor.getZ() + dz;
                     int y = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
@@ -488,27 +581,56 @@ public class DoodleEventManager {
                     }
                 }
             }
-            // Spawn 3 random "other artist's sketches" (mini paper towers + loot + mobs)
-            for (int i = 0; i < 3; i++) {
-                int ox = eventAnchor.getX() + sw.random.nextInt(17) - 8;
-                int oz = eventAnchor.getZ() + sw.random.nextInt(17) - 8;
+
+            // Spawn 16 levitating blocks bobbing in midair!
+            for (int i = 0; i < 16; i++) {
+                int lx = eventAnchor.getX() + sw.random.nextInt(33) - 16;
+                int lz = eventAnchor.getZ() + sw.random.nextInt(33) - 16;
+                int ly = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, lx, lz);
+                BlockPos lp = new BlockPos(lx, ly + 2 + sw.random.nextInt(4), lz);
+                BlockState st = sw.random.nextBoolean() ? ModBlocks.DOODLE_BLOCK.getDefaultState() : ModBlocks.DOODLE_GRID_BLOCK.getDefaultState();
+                FallingBlockEntity fb = FallingBlockEntity.spawnFromBlock(sw, lp, st);
+                if (fb != null) {
+                    fb.setNoGravity(true);
+                    fb.dropItem = false;
+                    levitatingBlocks.add(fb);
+                }
+            }
+
+            // Spawn 6 "other artist's sketches" (towers, loot, safely spawned mobs)
+            for (int i = 0; i < 6; i++) {
+                int ox = eventAnchor.getX() + sw.random.nextInt(33) - 16;
+                int oz = eventAnchor.getZ() + sw.random.nextInt(33) - 16;
                 int oy = sw.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, ox, oz);
-                for (int y = 0; y < 4; y++) {
+                int h = 4 + sw.random.nextInt(4);
+                for (int y = 0; y < h; y++) {
                     BlockPos tp = new BlockPos(ox, oy + y, oz);
                     if (sw.getBlockState(tp).isAir()) {
                         sw.setBlockState(tp, ModBlocks.DOODLE_BLOCK.getDefaultState());
                         pageFlipStructures.add(tp);
                     }
                 }
-                sw.spawnEntity(new ItemEntity(sw, ox + 0.5, oy + 4.5, oz + 0.5,
+                sw.spawnEntity(new ItemEntity(sw, ox + 0.5, oy + h + 0.5, oz + 0.5,
                         new ItemStack(sw.random.nextBoolean() ? Items.IRON_INGOT : ModItems.LIVING_LEAD, 2)));
 
+                Vec3d safe = SafeSpawnHelper.findSafeSpawnPos(sw, ox + 2, oz + 2, oy);
                 DoodleMobEntity mob = new DoodleMobEntity(ModEntities.DOODLE_MOB, sw);
                 mob.setVariant(sw.random.nextInt(3));
-                mob.refreshPositionAndAngles(ox + 1.5, oy + 1, oz + 1.5, 0, 0);
+                mob.refreshPositionAndAngles(safe.x, safe.y, safe.z, 0, 0);
                 sw.spawnEntity(mob);
             }
-            sw.playSound(null, eventAnchor, SoundEvents.ITEM_BOOK_PAGE_TURN, SoundCategory.AMBIENT, 1.5f, 0.7f);
+            sw.playSound(null, eventAnchor, SoundEvents.ITEM_BOOK_PAGE_TURN, SoundCategory.AMBIENT, 1.8f, 0.65f);
+        }
+
+        // Gently bob all levitating blocks in midair!
+        for (int i = 0; i < levitatingBlocks.size(); i++) {
+            FallingBlockEntity fb = levitatingBlocks.get(i);
+            if (fb.isAlive()) {
+                fb.timeFalling = 1; // Prevent auto-despawn
+                double bob = Math.sin(eventTicksElapsed * 0.1 + i * 0.9) * 0.05;
+                fb.setVelocity(0.0, bob, 0.0);
+                fb.velocityModified = true;
+            }
         }
     }
 

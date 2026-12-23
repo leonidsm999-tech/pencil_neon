@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [" P ", "PPP"],
+  "key": { "P": { "item": "minecraft:paper" } },
+  "result": { "id": "doodleworld:paper_airplane", "count": 3 }
+}

@@ -170,7 +170,7 @@ public class MagicPencilItem extends Item {
         tooltip.add(Text.literal("Режим: " + modeName).formatted(modeColor));
         tooltip.add(Text.literal("ПКМ — рисовать | [R] — сменить режим | [K] — API").formatted(Formatting.DARK_GRAY));
         if (m == MODE_COMBAT) {
-            tooltip.add(Text.literal("Жесты: X (удар), O (клетка), Зигзаг (молния), Черта (щит), V (батут)").formatted(Formatting.GRAY));
+            tooltip.add(Text.literal("Жесты: X (удар), O (клетка), Черта (щит), V (батут)").formatted(Formatting.GRAY));
         } else {
             tooltip.add(Text.literal("[G] — создать | [X] — стереть | Shift+Колёсико — дистанция").formatted(Formatting.DARK_GRAY));
         }

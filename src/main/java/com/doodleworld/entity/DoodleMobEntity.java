@@ -6,6 +6,7 @@ import com.doodleworld.registry.ModBlocks;
 import com.doodleworld.registry.ModComponents;
 import com.doodleworld.registry.ModEntities;
 import com.doodleworld.registry.ModItems;
+import com.doodleworld.world.SafeSpawnHelper;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
@@ -59,7 +60,15 @@ public class DoodleMobEntity extends HostileEntity {
     }
 
     public void setVariant(int v) {
-        this.dataTracker.set(VARIANT, v % 3);
+        int clamped = Math.floorMod(v, 4);
+        this.dataTracker.set(VARIANT, clamped);
+        if (clamped == 3) {
+            var hp = this.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH);
+            if (hp != null) hp.setBaseValue(80.0);
+            this.setHealth(80.0f);
+            var atk = this.getAttributeInstance(EntityAttributes.GENERIC_ATTACK_DAMAGE);
+            if (atk != null) atk.setBaseValue(7.0);
+        }
     }
 
     public float getErasedTopFraction() {
@@ -144,10 +153,13 @@ public class DoodleMobEntity extends HostileEntity {
 
             if (getVariant() == 0 && getTarget() != null && getErasedFraction() < 0.5f && --summonCooldown <= 0) {
                 summonCooldown = 300;
-                DoodleMobEntity minion = new DoodleMobEntity(ModEntities.DOODLE_MOB, getWorld());
-                minion.setVariant(1 + random.nextInt(2));
-                minion.refreshPositionAndAngles(getX() + random.nextDouble() * 2 - 1, getY(), getZ() + random.nextDouble() * 2 - 1, getYaw(), 0);
-                getWorld().spawnEntity(minion);
+                if (getWorld() instanceof ServerWorld sw) {
+                    var safe = SafeSpawnHelper.findSafeSpawnPos(sw, getX() + random.nextDouble() * 3 - 1.5, getZ() + random.nextDouble() * 3 - 1.5, getBlockY());
+                    DoodleMobEntity minion = new DoodleMobEntity(ModEntities.DOODLE_MOB, sw);
+                    minion.setVariant(1 + random.nextInt(2));
+                    minion.refreshPositionAndAngles(safe.x, safe.y, safe.z, getYaw(), 0);
+                    sw.spawnEntity(minion);
+                }
             }
         }
     }
@@ -259,7 +271,7 @@ public class DoodleMobEntity extends HostileEntity {
     @Override
     protected void dropLoot(DamageSource damageSource, boolean causedByPlayer) {
         super.dropLoot(damageSource, causedByPlayer);
-        this.dropStack(new ItemStack(ModItems.LIVING_LEAD, getVariant() == 0 ? 2 : 1));
+        this.dropStack(new ItemStack(ModItems.LIVING_LEAD, getVariant() == 3 ? 5 : (getVariant() == 0 ? 2 : 1)));
     }
 
     @Override

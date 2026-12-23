@@ -4,6 +4,7 @@ import com.doodleworld.DoodleWorldMod;
 import com.doodleworld.item.DragonScrollItem;
 import com.doodleworld.item.EraserItem;
 import com.doodleworld.item.MagicPencilItem;
+import com.doodleworld.item.PaperAirplaneItem;
 import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroup;
@@ -20,6 +21,7 @@ public class ModItems {
     public static final Item ERASER = register("eraser", new EraserItem(new Item.Settings().maxCount(1)));
     public static final Item LIVING_LEAD = register("living_lead", new Item(new Item.Settings()));
     public static final Item DRAGON_SCROLL = register("dragon_sketch_scroll", new DragonScrollItem(new Item.Settings().maxCount(1)));
+    public static final Item PAPER_AIRPLANE = register("paper_airplane", new PaperAirplaneItem(new Item.Settings().maxCount(16)));
 
     public static final ItemGroup DOODLE_GROUP = Registry.register(
             Registries.ITEM_GROUP,
@@ -40,6 +42,7 @@ public class ModItems {
                         entries.add(ERASER);
                         entries.add(LIVING_LEAD);
                         entries.add(DRAGON_SCROLL);
+                        entries.add(PAPER_AIRPLANE);
                         entries.add(ModBlocks.DOODLE_BLOCK);
                         entries.add(ModBlocks.DOODLE_ROOF);
                         entries.add(ModBlocks.DOODLE_DOOR);

@@ -25,5 +25,6 @@
   "entity.doodleworld.doodle_mob": "Doodle Mob",
   "entity.doodleworld.doodle_dragon": "Drawn Dragon",
   "entity.doodleworld.doodle_friend": "Drawn Friend",
-  "entity.doodleworld.doodle_plane": "Paper Airplane"
+  "entity.doodleworld.doodle_plane": "Paper Airplane",
+  "item.doodleworld.paper_airplane": "Paper Airplane"
 }

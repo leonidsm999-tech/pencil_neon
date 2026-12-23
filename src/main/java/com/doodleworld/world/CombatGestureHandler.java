@@ -85,7 +85,7 @@ public class CombatGestureHandler {
         switch (payload.gestureId()) {
             case CombatGesturePayload.GESTURE_CROSS -> doCrossSlash(sw, player, pos, payload.targetEntityId());
             case CombatGesturePayload.GESTURE_CIRCLE -> doPaperCage(sw, player, pos, payload.targetEntityId());
-            case CombatGesturePayload.GESTURE_ZIGZAG -> doInkLightning(sw, player);
+            // Zigzag removed for balance
             case CombatGesturePayload.GESTURE_WALL -> doThinShieldWall(sw, player, pos);
             case CombatGesturePayload.GESTURE_SPRING -> doSpringBounce(sw, player, pos);
         }

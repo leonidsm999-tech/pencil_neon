@@ -149,7 +149,7 @@ public class InWorldDrawingManager {
                     tryTriggerCombatGesture(client, false);
                 }
             } else if (combatMode && active && !strokes.isEmpty() && lastCombatStrokeReleaseMs > 0L
-                    && System.currentTimeMillis() - lastCombatStrokeReleaseMs > 420L) {
+                    && System.currentTimeMillis() - lastCombatStrokeReleaseMs > 1250L) {
                 tryTriggerCombatGesture(client, true);
             }
             return;
@@ -361,7 +361,7 @@ public class InWorldDrawingManager {
     private static void tryTriggerCombatGesture(MinecraftClient client, boolean timedOut) {
         if (strokes.isEmpty()) return;
 
-        // 1) Two strokes -> Cross (X) if they intersect or form an X!
+        // 1) Two strokes -> Cross (X) immediately!
         if (strokes.size() >= 2) {
             sendCombatGesture(CombatGesturePayload.GESTURE_CROSS);
             clear();
@@ -394,7 +394,6 @@ public class InWorldDrawingManager {
         float endDist = (float) Math.hypot(last[0] - first[0], last[1] - first[1]);
         float diag = (float) Math.hypot(w, h);
 
-        // Count sharp horizontal/vertical direction reversals (for Zigzag & V-Spring)
         int xTurns = 0, yTurns = 0;
         int prevDx = 0, prevDy = 0;
         for (int i = 2; i < s.size(); i += 2) {
@@ -415,38 +414,63 @@ public class InWorldDrawingManager {
             return;
         }
 
-        // 3) Zigzag (2+ turns) -> Ink Lightning!
-        if (xTurns >= 2 || (xTurns + yTurns) >= 3) {
-            sendCombatGesture(CombatGesturePayload.GESTURE_ZIGZAG);
+        // 3) Single-stroke Cross (X drawn in one continuous self-intersecting / figure-8 / hourglass motion!)
+        if (hasSelfIntersection(s) || (xTurns >= 1 && yTurns >= 2 && endDist > diag * 0.35f)) {
+            sendCombatGesture(CombatGesturePayload.GESTURE_CROSS);
             clear();
             return;
         }
 
-        // 4) V-shape / check mark (1 downward then upward turn) -> Spring Bounce!
-        if (yTurns == 1 && Math.abs(last[1] - first[1]) < h * 0.7f && client.player != null && (client.player.getPitch() > 25.0f || h > w * 0.45f)) {
+        // 4) V-shape / check mark -> Spring Bounce!
+        if (yTurns == 1 && xTurns == 0 && h > w * 0.35f) {
             sendCombatGesture(CombatGesturePayload.GESTURE_SPRING);
             clear();
             return;
         }
 
-        // 5) Horizontal line -> Instant Thin Paper Shield Wall!
-        if (w > h * 2.0f) {
+        // 5) Flat horizontal line -> Thin Paper Shield Wall!
+        if (w > h * 2.4f && yTurns == 0) {
             sendCombatGesture(CombatGesturePayload.GESTURE_WALL);
             clear();
             return;
         }
 
-        // If diagonal single stroke: wait 420ms for player to draw 2nd stroke of Cross (X)!
+        // Single diagonal/vertical line: wait up to 1.25s for the 2nd stroke of Cross (X)!
         if (!timedOut) {
             return;
         }
-        // Timed out on single stroke: fallback to Spring if looking down, else Wall
+        // If timed out: looking down -> Spring, otherwise just clear cleanly (never unwanted wall!)
         if (client.player != null && client.player.getPitch() > 38.0f) {
             sendCombatGesture(CombatGesturePayload.GESTURE_SPRING);
-        } else {
-            sendCombatGesture(CombatGesturePayload.GESTURE_WALL);
         }
         clear();
+    }
+
+    private static boolean hasSelfIntersection(List<float[]> s) {
+        int n = s.size();
+        if (n < 6) return false;
+        // Sample every 2nd point for fast intersection test
+        for (int i = 0; i < n - 4; i += 2) {
+            float[] a = s.get(i), b = s.get(i + 2);
+            for (int j = i + 4; j < n - 2; j += 2) {
+                float[] c = s.get(j), d = s.get(j + 2);
+                if (segmentsIntersect(a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1])) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean segmentsIntersect(float ax, float ay, float bx, float by,
+                                             float cx, float cy, float dx, float dy) {
+        float d1 = cross2D(cx, cy, dx, dy, ax, ay);
+        float d2 = cross2D(cx, cy, dx, dy, bx, by);
+        float d3 = cross2D(ax, ay, bx, by, cx, cy);
+        float d4 = cross2D(ax, ay, bx, by, dx, dy);
+        return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+    }
+
+    private static float cross2D(float ax, float ay, float bx, float by, float px, float py) {
+        return (bx - ax) * (py - ay) - (by - ay) * (px - ax);
     }
 
     private static void sendCombatGesture(int gestureId) {

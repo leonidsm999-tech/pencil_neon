@@ -10,6 +10,7 @@ import com.doodleworld.block.DoodleStickerBlock;
 import com.doodleworld.block.DoodleStickerBlockEntity;
 import net.minecraft.util.math.Direction;
 import com.doodleworld.client.InWorldDrawingManager;
+import com.doodleworld.client.renderer.EventVisualRenderer;
 import com.doodleworld.component.CustomDoodleData;
 import com.doodleworld.config.DoodleConfig;
 import com.doodleworld.entity.DoodleDragonEntity;
@@ -61,6 +62,7 @@ public class ModNetworking {
         PayloadTypeRegistry.playC2S().register(EraseMobPayload.ID, EraseMobPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(CombatGesturePayload.ID, CombatGesturePayload.CODEC);
         PayloadTypeRegistry.playS2C().register(LightningFxPayload.ID, LightningFxPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(EventVisualPayload.ID, EventVisualPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(SketchFeedbackPayload.ID, SketchFeedbackPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(InkSplatPayload.ID, InkSplatPayload.CODEC);
     }
@@ -257,6 +259,8 @@ public class ModNetworking {
         ItemStack stack;
         if ("doodle_block".equals(idStr) || "block".equals(idStr)) {
             stack = new ItemStack(ModBlocks.DOODLE_BLOCK.asItem(), 4);
+        } else if ("paper_airplane".equals(idStr) || "airplane".equals(idStr)) {
+            stack = new ItemStack(ModItems.PAPER_AIRPLANE, 3);
         } else {
             Identifier parsedId = Identifier.tryParse("minecraft:" + idStr);
             Item item = parsedId != null ? Registries.ITEM.get(parsedId) : Items.AIR;
@@ -327,6 +331,10 @@ public class ModNetworking {
                 context.client().execute(() -> InWorldDrawingManager.addLightningFx(
                         new Vec3d(payload.x1(), payload.y1(), payload.z1()),
                         new Vec3d(payload.x2(), payload.y2(), payload.z2())))
+        );
+
+        ClientPlayNetworking.registerGlobalReceiver(EventVisualPayload.ID, (payload, context) ->
+                context.client().execute(() -> EventVisualRenderer.update(payload))
         );
     }
 }

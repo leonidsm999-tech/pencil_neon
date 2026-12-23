@@ -25,5 +25,6 @@
   "entity.doodleworld.doodle_mob": "Каракуля",
   "entity.doodleworld.doodle_dragon": "Нарисованный Дракон",
   "entity.doodleworld.doodle_friend": "Нарисованный друг",
-  "entity.doodleworld.doodle_plane": "Бумажный самолётик"
+  "entity.doodleworld.doodle_plane": "Бумажный самолётик",
+  "item.doodleworld.paper_airplane": "Бумажный самолётик"
 }

@@ -33,7 +33,7 @@ public class GeminiSketchClient {
             "You are a strict, honest art critic judging a hand-drawn Minecraft sketch. Return valid JSON ONLY with integer q (0 to 10): " +
             "{\"t\":\"i\",\"id\":\"iron_sword\",\"q\":5,\"c\":\"Короткий комментарий на русском\"}. " +
             "GRADING (BE STRICT): q=0 total scribble; q=1..3 sloppy; q=4..6 normal sketch; q=7..8 neat detailed; q=9..10 rare masterpiece. " +
-            "Examples of id: iron_sword, iron_pickaxe, iron_axe, iron_shovel, bow, shield, apple, bread, torch, bucket, chest, furnace, crafting_table, anvil, barrel, enchanting_table, red_bed, oak_boat, compass, clock, ladder, doodle_block (for a simple square/cube/block), diamond.";
+            "Examples of id: iron_sword, iron_pickaxe, iron_axe, iron_shovel, bow, shield, apple, bread, torch, bucket, chest, furnace, crafting_table, anvil, barrel, enchanting_table, red_bed, oak_boat, compass, clock, ladder, doodle_block (square/cube), paper_airplane (paper plane), diamond.";
 
     private static final String WORLD_PROMPT =
             "You are a strict, honest art critic judging a hand-drawn sketch to place in a Minecraft world. Return valid JSON ONLY with integer w, h, q: " +
@@ -348,6 +348,7 @@ public class GeminiSketchClient {
             case "enchantment_table", "стол_чар" -> "enchanting_table";
             case "ladder", "лестница" -> "ladder";
             case "block", "cube", "square", "блок", "куб", "квадрат" -> "doodle_block";
+            case "airplane", "plane", "paper_plane", "paper_airplane", "самолёт", "самолет", "самолётик", "самолетик" -> "paper_airplane";
             case "bucket", "ведро" -> "bucket";
             case "torch", "факел" -> "torch";
             case "compass", "компас" -> "compass";

@@ -97,12 +97,11 @@ public class DoodleRaidManager {
         mob.setVariant(variant);
         double angle = world.random.nextDouble() * Math.PI * 2;
         double dist = 7.0 + world.random.nextDouble() * 5.0;
-        mob.refreshPositionAndAngles(
+        var safe = SafeSpawnHelper.findSafeSpawnPos(world,
                 player.getX() + Math.cos(angle) * dist,
-                player.getY() + 1,
                 player.getZ() + Math.sin(angle) * dist,
-                0, 0
-        );
+                player.getBlockY());
+        mob.refreshPositionAndAngles(safe.x, safe.y, safe.z, 0, 0);
         world.spawnEntity(mob);
     }
 }

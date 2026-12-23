@@ -135,6 +135,7 @@ public class DoodleWorldClient implements ClientModInitializer {
         });
 
         WorldRenderEvents.AFTER_TRANSLUCENT.register(InWorldDrawingManager::onWorldRender);
+        WorldRenderEvents.AFTER_TRANSLUCENT.register(EventVisualRenderer::onWorldRender);
         HudRenderCallback.EVENT.register(DoodleWorldClient::renderInkSplatOverlay);
 
         LivingEntityFeatureRendererRegistrationCallback.EVENT.register((entityType, entityRenderer, registrationHelper, context) -> {
