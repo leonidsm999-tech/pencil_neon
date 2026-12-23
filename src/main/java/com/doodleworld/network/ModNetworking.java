@@ -24,6 +24,7 @@ import com.doodleworld.item.MagicPencilItem;
 import com.doodleworld.registry.ModBlocks;
 import com.doodleworld.registry.ModComponents;
 import com.doodleworld.registry.ModEntities;
+import com.doodleworld.registry.ModItems;
 import com.doodleworld.world.DoodleRaidManager;
 import com.doodleworld.world.DoodleStructureBuilder;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
